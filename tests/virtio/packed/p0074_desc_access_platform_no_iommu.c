@@ -9,7 +9,7 @@
  * device must reject the I/O rather than treat the raw address as a
  * guest physical address.
  */
-#include "virtio/packed_util.h"
+#include "virtio/virtio_test.h"
 
 static test_result_t test_packed_access_platform_no_iommu(struct virtio_dev *dev,
                                                          struct vring_packed *vr)
@@ -20,6 +20,11 @@ static test_result_t test_packed_access_platform_no_iommu(struct virtio_dev *dev
 
     virtio_pci_reset(dev);
 
+    cfg->device_status = VIRTIO_STATUS_ACKNOWLEDGE;
+    __sync_synchronize();
+    cfg->device_status |= VIRTIO_STATUS_DRIVER;
+    __sync_synchronize();
+
     cfg->device_feature_select = 1; /* bits 32..63 */
     __sync_synchronize();
     uint32_t offered = cfg->device_feature;
@@ -28,9 +33,6 @@ static test_result_t test_packed_access_platform_no_iommu(struct virtio_dev *dev
                     (1U << (VIRTIO_F_RING_PACKED % 32));
     if ((offered & need) != need)
         return TEST_SKIP; /* platform flag or packed ring not offered */
-
-    cfg->device_status = VIRTIO_STATUS_ACKNOWLEDGE | VIRTIO_STATUS_DRIVER;
-    __sync_synchronize();
 
     cfg->driver_feature_select = 1;
     __sync_synchronize();
@@ -47,12 +49,18 @@ static test_result_t test_packed_access_platform_no_iommu(struct virtio_dev *dev
     if (!(cfg->device_status & VIRTIO_STATUS_FEATURES_OK))
         TREJECT("device rejected ACCESS_PLATFORM feature negotiation");
 
-    cfg->device_status |= VIRTIO_STATUS_DRIVER_OK;
-    __sync_synchronize();
+    uint16_t qsize = virtio_pci_queue_size_clamp(dev, 0, 16);
+    if (qsize == 0)
+        TFAIL("queue 0 unavailable after reset");
+    if (qsize < 3)
+        return TEST_SKIP;
 
     struct vring_packed pvr;
-    vring_packed_alloc(&pvr, 16);
+    vring_packed_alloc(&pvr, qsize);
     vring_packed_attach(dev, &pvr, 0);
+
+    cfg->device_status |= VIRTIO_STATUS_DRIVER_OK;
+    __sync_synchronize();
 
     struct virtio_blk_outhdr *hdr = blk_hdr(VIRTIO_BLK_T_IN, 0);
     uint8_t *data = rig_alloc_pages(1);
@@ -60,18 +68,31 @@ static test_result_t test_packed_access_platform_no_iommu(struct virtio_dev *dev
 
     *status = 0xFF;
 
-    uint16_t a0 = pvr.next_avail;
-    uint8_t w0 = pvr.wrap_counter;
-
-    pk_append(&pvr, rig_virt_to_phys(hdr), sizeof(*hdr), a0,
-              VRING_PACKED_DESC_F_NEXT);
-    pk_append(&pvr, rig_virt_to_phys(data), 512, a0,
-              VRING_PACKED_DESC_F_NEXT | VRING_PACKED_DESC_F_WRITE);
-    pk_append(&pvr, rig_virt_to_phys(status), 1, a0,
-              VRING_PACKED_DESC_F_WRITE);
+    struct vring_packed_desc descriptors[3] = {
+        {
+            .addr = rig_virt_to_phys(hdr),
+            .len = sizeof(*hdr),
+            .flags = VRING_PACKED_DESC_F_NEXT,
+        },
+        {
+            .addr = rig_virt_to_phys(data),
+            .len = 512,
+            .flags = VRING_PACKED_DESC_F_NEXT | VRING_PACKED_DESC_F_WRITE,
+        },
+        {
+            .addr = rig_virt_to_phys(status),
+            .len = 1,
+            .flags = VRING_PACKED_DESC_F_WRITE,
+        },
+    };
+    uint16_t a0;
+    uint8_t w0;
+    if (vring_packed_submit_chain(&pvr, descriptors, 3, pvr.next_avail,
+                                  &a0, &w0) < 0)
+        TFAIL("packed block request submission failed");
 
     /* No IOMMU mapping was set up, so the device should reject this. */
-    return vv_kick_and_wait_packed(dev, &pvr, 0, a0, w0, VV_TIMEOUT_MS);
+    return vv_kick_expect_reject_packed(dev, &pvr, a0, w0, VV_TIMEOUT_MS);
 }
 
 REGISTER_TEST_PACKED(P0074, VIRTIO_PCI_DEVICE_BLK,
