@@ -56,7 +56,7 @@ backend in `lib/python/virtio/vmm.py`.
 
 ### UEFI boot
 
-The test runner defaults to direct kernel boot. On x86-64, QEMU, Cloud Hypervisor and OpenVMM also support UEFI boot. Provide a Linux `bzImage`, firmware compatible with the selected VMM and an EFI bootloader tree containing `EFI/BOOT/BOOTX64.EFI`. Use OVMF for QEMU, Cloud Hypervisor EDK2 firmware for Cloud Hypervisor or MSVM firmware for OpenVMM. The runner builds a boot disk with the selected kernel, initramfs and test command line through the shared Rig UEFI builder.
+The test runner defaults to direct kernel boot. On x86-64, QEMU, Cloud Hypervisor and OpenVMM also support UEFI boot. Provide a Linux `bzImage` and firmware compatible with the selected VMM. Pass a directory containing `EFI/BOOT/BOOTX64.EFI` to `--esp`, not a disk image. Use OVMF for QEMU, Cloud Hypervisor EDK2 firmware for Cloud Hypervisor or MSVM firmware for OpenVMM. The runner builds a boot disk with the selected kernel, initramfs and test command line through the shared Rig UEFI builder.
 
 QEMU attaches the boot disk through USB storage and OpenVMM uses VMBus storage. Cloud Hypervisor requires a build supporting the `pci_device_id` disk option. It reserves PCI slot 31 for the boot disk and excludes that device from normal and hotplug fixture discovery. The test disk retains its `_disk0` identity for host actions.
 
