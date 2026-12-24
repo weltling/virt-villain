@@ -778,6 +778,18 @@ static void guest_state(uint32_t vp)
         CHECK(hypercall(CALL_CLUSTER_IPI | CALL_FAST, TLFS_STATE_VECTOR, 1) & 0xffff, 0, ==);
         wait_interrupt(rdmsr(CLOCK) + TIMER_TIMEOUT);
         CHECK(state->interrupts, 1, ==);
+    } else if (data->scenario == TLFS_IPI_REMOTE) {
+        if (vp == 0)
+            ENABLE_HYPERCALLS();
+        apic_write(APIC_SPURIOUS, 0x1ff);
+        /* Both local APICs accept fixed interrupts before VP0 sends the vector. */
+        yield();
+        if (vp == 0)
+            CHECK(hypercall(CALL_CLUSTER_IPI | CALL_FAST, TLFS_STATE_VECTOR, 2) & 0xffff, 0, ==);
+        /* VP0 waits briefly to catch a vector that it did not target. */
+        unsigned target = vp == 1;
+        wait_interrupt(rdmsr(CLOCK) + (target ? TIMER_TIMEOUT : TIMER_INTERVAL));
+        CHECK(state->interrupts, target, ==);
     } else {
         goto done;
     }
@@ -1031,6 +1043,9 @@ test_result_t tlfs_run_state(enum tlfs_state_case scenario)
         setup.privileges = TLFS_HV_ACCESS_HYPERCALL;
         setup.hypercalls = TLFS_CALL_FLUSH;
         break;
+    case TLFS_IPI_REMOTE:
+        setup.vps = 2;
+        __attribute__((fallthrough));
     case TLFS_IPI_SELF:
         setup.privileges = TLFS_HV_ACCESS_HYPERCALL | TLFS_ACCESS_CLOCK;
         setup.hypercalls = TLFS_CALL_CLUSTER_IPI;
