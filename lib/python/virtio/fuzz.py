@@ -2505,6 +2505,19 @@ def main(argv=None):
 
     sub.add_parser = _add_parser
 
+    def _add_target(p, *, vmm_required=True, disk=False):
+        p.add_argument("--vmm", required=vmm_required, metavar="PATH",
+                       help="Path to the VMM binary (required)")
+        p.add_argument("--kernel", default=None, metavar="PATH",
+                       help="Guest kernel, auto-detected if omitted")
+        if disk:
+            p.add_argument("--disk", default=None, metavar="PATH",
+                           help="Raw disk image, created in tmpdir if omitted")
+
+    def _add_boot_timeout(p, default):
+        p.add_argument("--timeout", type=int, default=default, metavar="SEC",
+                       help="VMM boot timeout in seconds (default: %(default)s)")
+
     # Shared VMM sanitizer flag as a "host" group. Kept in one place so
     # the registry and revert logic live in the run module.
     def _add_sysconfig(p):
@@ -2527,12 +2540,7 @@ def main(argv=None):
     p_fuzz = sub.add_parser("fuzz", help="Run the fuzzing loop",
                             add_help=False)
     g = p_fuzz.add_argument_group("target")
-    g.add_argument("--vmm", metavar="PATH",
-                   help="Path to the VMM binary (required)")
-    g.add_argument("--kernel", default=None, metavar="PATH",
-                   help="Guest kernel, auto-detected if omitted")
-    g.add_argument("--disk", default=None, metavar="PATH",
-                   help="Raw disk image, created in tmpdir if omitted")
+    _add_target(g, vmm_required=False, disk=True)
     g = p_fuzz.add_argument_group("fuzzing")
     g.add_argument("-n", "--iterations", type=int, default=10000,
                    metavar="N",
@@ -2612,14 +2620,8 @@ def main(argv=None):
     # --- replay ---
     p_replay = sub.add_parser("replay", help="Replay crash blobs against VMM",
                               add_help=False)
-    p_replay.add_argument("--vmm", required=True, metavar="PATH",
-                          help="Path to the VMM binary (required)")
-    p_replay.add_argument("--kernel", default=None, metavar="PATH",
-                          help="Guest kernel, auto-detected if omitted")
-    p_replay.add_argument("--disk", default=None, metavar="PATH",
-                          help="Raw disk image, created in tmpdir if omitted")
-    p_replay.add_argument("--timeout", type=int, default=5, metavar="SEC",
-                          help="VMM boot timeout in seconds (default: 5)")
+    _add_target(p_replay, disk=True)
+    _add_boot_timeout(p_replay, 5)
     p_replay.add_argument("--device", default=None,
                           choices=sorted(_DEVICE_MAP), metavar="DEV",
                           help="Attach only this virtio device, matching a "
@@ -2643,14 +2645,8 @@ def main(argv=None):
     # --- triage ---
     p_triage = sub.add_parser("triage", help="Replay and group crashes by error class",
                               add_help=False)
-    p_triage.add_argument("--vmm", required=True, metavar="PATH",
-                          help="Path to the VMM binary (required)")
-    p_triage.add_argument("--kernel", default=None, metavar="PATH",
-                          help="Guest kernel, auto-detected if omitted")
-    p_triage.add_argument("--disk", default=None, metavar="PATH",
-                          help="Raw disk image, created in tmpdir if omitted")
-    p_triage.add_argument("--timeout", type=int, default=5, metavar="SEC",
-                          help="VMM boot timeout in seconds (default: 5)")
+    _add_target(p_triage, disk=True)
+    _add_boot_timeout(p_triage, 5)
     p_triage.add_argument("--crashes-dir",
                           default=str(output_directory(_SCRIPT_DIR) / "crashes"),
                           metavar="DIR",
@@ -2662,12 +2658,8 @@ def main(argv=None):
     # --- minimize ---
     p_min = sub.add_parser("minimize", help="Remove corpus entries with redundant coverage",
                            add_help=False)
-    p_min.add_argument("--vmm", required=True, metavar="PATH",
-                       help="Path to the VMM binary (required)")
-    p_min.add_argument("--kernel", default=None, metavar="PATH",
-                       help="Guest kernel, auto-detected if omitted")
-    p_min.add_argument("--timeout", type=int, default=3, metavar="SEC",
-                       help="VMM boot timeout in seconds (default: 3)")
+    _add_target(p_min)
+    _add_boot_timeout(p_min, 3)
     p_min.add_argument("--corpus-dir", default=str(output_directory(_SCRIPT_DIR) / "corpus"),
                        metavar="DIR",
                        help="Directory containing corpus blobs "
@@ -2680,12 +2672,8 @@ def main(argv=None):
     # --- cov-report ---
     p_cov = sub.add_parser("cov-report", help="Generate HTML coverage report from corpus",
                            add_help=False)
-    p_cov.add_argument("--vmm", required=True, metavar="PATH",
-                       help="Path to the VMM binary (required)")
-    p_cov.add_argument("--kernel", default=None, metavar="PATH",
-                       help="Guest kernel, auto-detected if omitted")
-    p_cov.add_argument("--timeout", type=int, default=3, metavar="SEC",
-                       help="VMM boot timeout in seconds (default: 3)")
+    _add_target(p_cov)
+    _add_boot_timeout(p_cov, 3)
     p_cov.add_argument("--corpus-dir", default=str(output_directory(_SCRIPT_DIR) / "corpus"),
                        metavar="DIR",
                        help="Directory containing corpus blobs "
