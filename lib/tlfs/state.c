@@ -690,6 +690,11 @@ static void guest_state(uint32_t vp)
     } else if (data->scenario == TLFS_INPUT_CODE) {
         ENABLE_HYPERCALLS();
         CHECK(hypercall(CALL_UNASSIGNED, SCRATCH(1), 0) & 0xffff, INVALID_CODE, ==);
+    } else if (data->scenario == TLFS_INPUT_SIMPLE_REPS) {
+        ENABLE_HYPERCALLS();
+        flush_header(SCRATCH(1));
+        CHECK(hypercall(CALL_FLUSH_SPACE | CALL_REPS(1), SCRATCH(1), 0) & 0xffff,
+              INVALID_INPUT, ==);
     } else {
         goto done;
     }
@@ -924,6 +929,7 @@ test_result_t tlfs_run_state(enum tlfs_state_case scenario)
     case TLFS_FLUSH_SPACE:
     case TLFS_FLUSH_LIST:
     case TLFS_INPUT_RESERVED:
+    case TLFS_INPUT_SIMPLE_REPS:
         setup.privileges = TLFS_HV_ACCESS_HYPERCALL;
         setup.hypercalls = TLFS_CALL_FLUSH;
         break;
