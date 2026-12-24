@@ -22,6 +22,7 @@ enum tlfs_state_case {
     TLFS_INPUT_GPA_RANGE, TLFS_HYPERCALL_USER, TLFS_HYPERCALL_REAL_MODE,
     TLFS_IPI_SELF, TLFS_IPI_REMOTE, TLFS_IPI_VECTOR,
     TLFS_IPI_RESERVED, TLFS_IPI_EX_SPARSE, TLFS_IPI_EX_ALL,
+    TLFS_IPI_EX_FORMAT,
 };
 
 /* Guest RAM. The first 2 MiB are identity mapped for long mode scenarios. */

@@ -820,6 +820,14 @@ static void guest_state(uint32_t vp)
         input[0] = TLFS_STATE_VECTOR | UINT64_C(1) << 40;
         input[1] = 1;
         CHECK(hypercall(CALL_CLUSTER_IPI, SCRATCH(1), 0) & 0xffff, INVALID_PARAMETER, ==);
+    } else if (data->scenario == TLFS_IPI_EX_FORMAT) {
+        volatile uint64_t *input = (void *)(uintptr_t)SCRATCH(1);
+        ENABLE_HYPERCALLS();
+        /* TLFS 6.0b defines VP set formats 0 and 1 only. */
+        input[0] = TLFS_STATE_VECTOR;
+        input[1] = 2;
+        input[2] = 0;
+        CHECK(hypercall(CALL_CLUSTER_IPI_EX, SCRATCH(1), 0) & 0xffff, INVALID_PARAMETER, ==);
     } else {
         goto done;
     }
@@ -1091,6 +1099,11 @@ test_result_t tlfs_run_state(enum tlfs_state_case scenario)
     case TLFS_IPI_EX_ALL:
         setup.vps = 2;
         setup.privileges = TLFS_HV_ACCESS_HYPERCALL | TLFS_ACCESS_CLOCK;
+        setup.hypercalls = TLFS_CALL_CLUSTER_IPI | TLFS_CALL_EX_MASKS;
+        setup.lapic = true;
+        break;
+    case TLFS_IPI_EX_FORMAT:
+        setup.privileges = TLFS_HV_ACCESS_HYPERCALL;
         setup.hypercalls = TLFS_CALL_CLUSTER_IPI | TLFS_CALL_EX_MASKS;
         setup.lapic = true;
         break;
