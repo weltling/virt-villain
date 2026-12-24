@@ -193,8 +193,7 @@ def main(argv=None):
         report.run(work_items, run_item, lambda res: res,
                    jobs=args.jobs, total=len(selected), stop=stopped)
     except KeyboardInterrupt:
-        report.clear()
-        print("\nInterrupted.", file=human)
+        pass
     finally:
         report.clear()
         process.kill_all_processes()

@@ -976,8 +976,7 @@ def main(argv=None):
         report.run(work_items, run_item, finish_results, jobs=args.jobs,
                    total=total_tests, done=len(skipped_mmio), stop=stopped)
     except KeyboardInterrupt:
-        report.clear()
-        print("\nInterrupted.")
+        pass
     finally:
         report.clear()
         _restore_term(saved_term)

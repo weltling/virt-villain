@@ -7,7 +7,9 @@ import os
 from pathlib import Path
 import sys
 import tempfile
+import threading
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "lib/python"))
 from rig import results as outcome  # noqa: E402
@@ -99,6 +101,25 @@ class SessionTests(unittest.TestCase):
                 lambda results: results, jobs=2, total=2)
         self.assertEqual(sorted(name for name, _, _ in run.results), ["A", "B"])
         self.assertEqual(run.summary(), 0)
+
+    def test_interruption_keeps_completed_results_and_fails_the_run(self):
+        run, human = self.make()
+        stop = threading.Event()
+
+        def run_item(item):
+            if item == ["A"]:
+                return [("A", "PASS", "")]
+            raise KeyboardInterrupt
+
+        machine_output = io.StringIO()
+        with patch("sys.stdout", machine_output), self.assertRaises(KeyboardInterrupt):
+            run.run([["A"], ["B"]], run_item, lambda results: results,
+                    jobs=1, total=2, stop=stop)
+        self.assertTrue(stop.is_set())
+        self.assertEqual(run.names("PASS"), ["A"])
+        self.assertEqual(run.summary(), 130)
+        self.assertIn("Interrupted.", human.getvalue())
+        self.assertEqual(machine_output.getvalue(), "")
 
     def test_unit_report_writes_log(self):
         with tempfile.TemporaryDirectory() as log_dir:

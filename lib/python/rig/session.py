@@ -148,6 +148,7 @@ class Session:
         self.lock = lock or threading.Lock()
         self.tty = self.stream.isatty()
         self.results = []
+        self.interrupted = False
         self.retried = []
         self.retried_attempts = {}
         self.width = max((len(self.info(name)[0]) for name in names), default=10)
@@ -219,16 +220,18 @@ class Session:
         stop = stop or threading.Event()
 
         def interrupted():
+            self.interrupted = True
             stop.set()
             self.clear()
-            print("\n\nInterrupted. Killing live VMMs...")
+            print("\nInterrupted. Stopping active processes...", file=self.human)
 
         if jobs > 1 and not self.console:
             pool = ThreadPoolExecutor(max_workers=jobs)
-            work = execution.CompletionQueue(
-                pool, run_item, items, limit=max(jobs, len(items)), stop=stop)
-            self.progress(done, total, "starting...")
+            work = None
             try:
+                work = execution.CompletionQueue(
+                    pool, run_item, items, limit=max(jobs, len(items)), stop=stop)
+                self.progress(done, total, "starting...")
                 for _, future in work:
                     for name, status, output in finish(future.result()):
                         done += 1
@@ -239,7 +242,7 @@ class Session:
                 interrupted()
                 pool.shutdown(wait=False, cancel_futures=True)
                 process.kill_all_processes()
-                for future in work.pending:
+                for future in work.pending if work is not None else ():
                     if future.cancelled():
                         continue
                     try:
@@ -282,6 +285,8 @@ class Session:
             self._list(self.names(status), color, title)
         self._list(self.retried, "\033[93m", "RETRIED (failed first, recovered on rerun):",
                    self.retried_attempts)
+        if self.interrupted:
+            return 130
         return 0 if not failed and not self.names("WEDGED") and not self.names("XPASS") else 1
 
     def _list(self, names, color, title, attempts=None):
