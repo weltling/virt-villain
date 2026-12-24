@@ -137,9 +137,10 @@ def unavailable(module, path, backend, locate=shutil.which):
 class Actor:
     """Run one sidecar on a thread and fold its outcome into the test result."""
 
-    def __init__(self, tag, console=False):
+    def __init__(self, tag, console=False, *, stream=None):
         self.prefix = f"[{tag}-sidecar]"
         self.console = console
+        self.stream = stream
         self.lines = []
         self.stop = threading.Event()
         self.skipped = None
@@ -150,7 +151,7 @@ class Actor:
         line = f"{self.prefix} {message}"
         self.lines.append(line)
         if self.console:
-            print(line)
+            print(line, file=self.stream)
 
     def start(self, module, context, name):
         def run():

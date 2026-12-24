@@ -15,13 +15,14 @@ from rig import console as terminal, control, process, results, sidecar
 def execute(command, timeout, *, tag, test_id, backend, scanner, parse_result,
             actor_module=None, disk=None, api_socket=None, console=False, stop=None,
             context_factory=sidecar.Context, api_timeout=5.0, join_timeout=5.0,
-            unavailable=lambda output: False):
+            unavailable=lambda output: False, console_stream=None):
     """Return status, guest stdout and combined output after supervised execution."""
     saved_term = terminal.save_terminal() if console else None
     old_sigint = None
     proc = None
     processes = ExitStack()
-    actor = sidecar.Actor(tag, console)
+    console_stream = console_stream if console_stream is not None else sys.stdout
+    actor = sidecar.Actor(tag, console, stream=console_stream)
     output_lock = threading.Lock()
     chunks = []
     errors = []
@@ -72,8 +73,8 @@ def execute(command, timeout, *, tag, test_id, backend, scanner, parse_result,
 
         def on_chunk(chunk):
             if console:
-                sys.stdout.buffer.write(chunk)
-                sys.stdout.buffer.flush()
+                console_stream.buffer.write(chunk)
+                console_stream.buffer.flush()
             with output_lock:
                 chunks.append(chunk)
                 joined = b"" if scanner.done else b"".join(chunks)

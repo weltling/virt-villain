@@ -5,6 +5,7 @@
 import argparse
 import importlib.machinery
 import importlib.util
+import json
 import os
 import platform
 import random
@@ -616,6 +617,13 @@ def test_artifact_paths():
                             "-v", cwd=directory)
         assert result.returncode == 0, result.stdout + result.stderr
         assert "Custom case" in result.stdout
+
+        result = run_runner("--init", init, "--initramfs", archive,
+                            "-v", "--console", "--format", "json")
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert json.loads(result.stdout)["counts"]["pass"] == 1
+        assert "CUSTOM-BANNER" in result.stderr
+        assert "[PASS]" in result.stderr
         result = run_runner("--initramfs", missing, "PASS")
         assert result.returncode != 0
         assert "--initramfs" in result.stderr

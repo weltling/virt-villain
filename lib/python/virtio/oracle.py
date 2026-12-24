@@ -179,7 +179,7 @@ def main(argv=None):
     stopped = threading.Event()
     report = session.Session(
         test_info, selected, tag=TAG, triage=security_triage,
-        human=human, console=False, log_dir=args.log_dir, lock=lock)
+        human=human, console=False, log_dir=args.log_dir, stream=human, lock=lock)
 
     def run_item(item):
         return run_test(

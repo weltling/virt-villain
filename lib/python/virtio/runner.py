@@ -297,6 +297,7 @@ def _run_test(backend, kernel, test_name, timeout, verbose, console,
     # Copy so per test mutations do not leak into the shared opts
     # dict that the caller reuses across every test.
     opts = dict(opts) if opts else {}
+    human = opts.pop("human", sys.stdout)
     opts["pmem_path"] = pmem_path
 
     # Create the virtio-scsi backing file so a SCSI READ has real data
@@ -368,12 +369,12 @@ def _run_test(backend, kernel, test_name, timeout, verbose, console,
             kernel, opts.get("initramfs", INITRAMFS), disk_path, cmdline, launch_opts)
         if verbose >= 1:
             with _print_lock:
-                print(f"  $ {shlex.join(cmd)}")
+                print(f"  $ {shlex.join(cmd)}", file=human)
         status, parse_text, output = supervision.execute(
             cmd, effective_timeout, tag=TAG, test_id=test_names[0], backend=backend,
             scanner=scanner, parse_result=_parse_result, actor_module=sidecar_mod,
             disk=disk_path, api_socket="repl" if openvmm_control else opts.get("api_socket"),
-            console=console, stop=stop, context_factory=_Ctx,
+            console=console, stop=stop, context_factory=_Ctx, console_stream=human,
             api_timeout=_VM_API_TIMEOUT, join_timeout=_SIDECAR_JOIN_TIMEOUT,
             unavailable=lambda text: re.search(
                 r"\[SKIP\]\s+" + re.escape(test_names[0])
@@ -927,7 +928,7 @@ def main(argv=None):
     report = session.Session(
         test_info, tests + [name for name, _, _ in skipped_mmio], tag=TAG,
         triage=_security_triage, human=human, console=args.console, log_dir=args.log_dir,
-        lock=_print_lock)
+        stream=human, lock=_print_lock)
     for name, status, output in skipped_mmio:
         report.report(name, status, output)
 
@@ -952,21 +953,22 @@ def main(argv=None):
         tests, batch_size,
         lambda name: bool(sidecar_ids.match(name) or _find_sidecar(name)
                           or expected_failure(name)))
+    run_opts = {**vm_opts, "human": human}
 
     def run_item(item):
         return run_test(
             backend, kernel, item if len(item) > 1 else item[0],
-            args.timeout, args.verbose, args.console, args.disk_type, vm_opts, stopped)
+            args.timeout, args.verbose, args.console, args.disk_type, run_opts, stopped)
 
     def finish_results(batch_results):
         if batch_size > 1:
             batch_results = _retry_wedged(
                 batch_results, backend, kernel, args.timeout, args.verbose,
-                args.disk_type, vm_opts)
+                args.disk_type, run_opts)
         if args.retries > 0:
             batch_results = _apply_retries(
                 batch_results, args.retries, backend, kernel, args.timeout,
-                args.verbose, args.disk_type, vm_opts, batch_size > 1)
+                args.verbose, args.disk_type, run_opts, batch_size > 1)
         return batch_results
 
     try:
