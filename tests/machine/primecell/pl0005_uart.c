@@ -24,6 +24,7 @@
 #define FR_CTS 0x001u
 #define FR_DSR 0x002u
 #define FR_DCD 0x004u
+#define FR_BUSY 0x008u
 #define FR_RXFE 0x010u
 #define FR_RXFF 0x040u
 #define FR_TXFE 0x080u
@@ -89,6 +90,16 @@ static int flags(uint32_t mask, uint32_t value)
     return 0;
 }
 
+static int send_character(uint32_t value)
+{
+    put(UART_DR, value);
+    if (flags(FR_BUSY | FR_TXFE, FR_TXFE))
+        return 1;
+    MACHINE_REPORT(failures, "transmission of 0x%02" PRIx32 " did not finish, UARTFR reads"
+                   " 0x%03" PRIx32, value, get(UART_FR));
+    return 0;
+}
+
 static void check_registers(void)
 {
     static const struct {
@@ -136,15 +147,16 @@ static void check_fifo(unsigned depth, uint32_t line)
     setup(line, CR_LOOPBACK);
     if (!flags(FR_RXFE | FR_TXFE, FR_RXFE | FR_TXFE))
         MACHINE_REPORT(failures, "UARTFR reads 0x%03" PRIx32 " with empty FIFOs", get(UART_FR));
-    for (unsigned i = 0; i < depth; ++i) {
-        put(UART_DR, 0x41 + i);
-        flags(FR_TXFE, FR_TXFE);
-    }
-    usleep(10000);
+    for (unsigned i = 0; i < depth; ++i)
+        if (!send_character(0x41 + i))
+            return;
+    int full = flags(FR_RXFF, FR_RXFF);
     uint32_t raw = get(UART_RIS), errors = get(UART_RSR);
-    if (!flags(FR_RXFF, FR_RXFF) || (raw & INT_OE) || errors)
+    if (!full || (raw & INT_OE) || errors)
         MACHINE_REPORT(failures, "after %u characters UARTFR reads 0x%03" PRIx32 ", UARTRIS 0x%03"
                        PRIx32 " and UARTRSR 0x%" PRIx32, depth, get(UART_FR), raw, errors);
+    if (!full)
+        return;
     if (!(raw & INT_RX))
         MACHINE_REPORT(failures, "no receive interrupt is pending after %u characters", depth);
     put(UART_IMSC, INT_RX);
@@ -152,9 +164,8 @@ static void check_fifo(unsigned depth, uint32_t line)
         MACHINE_REPORT(failures, "UARTMIS reads 0x%03" PRIx32 " with UARTRIS 0x%03" PRIx32
                        " and UARTIMSC 0x010", get(UART_MIS), get(UART_RIS));
     put(UART_IMSC, 0);
-    put(UART_DR, 0x7e);
-    flags(FR_TXFE, FR_TXFE);
-    usleep(10000);
+    if (!send_character(0x7e))
+        return;
     raw = get(UART_RIS);
     if (!(raw & INT_OE))
         MACHINE_REPORT(failures, "character %u sets no overrun interrupt, UARTRIS reads 0x%03"
