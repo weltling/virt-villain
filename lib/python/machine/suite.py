@@ -18,7 +18,7 @@ from rig.build import BuildSpec
 from rig.formats import (
     check_files, validate_arm64_image, validate_bzimage, validate_firmware, validate_initramfs,
 )
-from rig.target import host_arch
+from rig.target import Needs, host_arch
 from rig.vmm import CloudHypervisor, LaunchConfig, OpenVmm, Qemu, detect
 from . import PROTOCOL_PREFIX, TAG
 
@@ -33,6 +33,14 @@ QEMU_ARM64_FIRMWARE = (
     Path("/usr/share/qemu-efi-aarch64/QEMU_EFI.fd"),
     Path("/usr/share/AAVMF/AAVMF_CODE.fd"),
 )
+
+
+# Directories whose tests need hardware of one architecture
+NEEDS = {
+    "ioapic": Needs(arch=("x86_64",)),
+    "legacy": Needs(arch=("x86_64",)),
+    "primecell": Needs(arch=("aarch64",)),
+}
 
 
 def tests(root):
@@ -109,10 +117,14 @@ def cmdline(run_id, selected, parameters=""):
             f"{TAG}.run={run_id} {TAG}.tests={','.join(selected)}{extra}")
 
 
+def test_id(source):
+    return source.stem.split("_")[0].upper()
+
+
 def find_sidecar(test):
     """Return the path of the sidecar beside the source of test, or None."""
     for source in tests(ROOT):
-        if source.stem.split("_")[0].upper() == test.upper():
+        if test_id(source) == test.upper():
             return sidecar.find(str(source.parent), test)
     return None
 
@@ -273,6 +285,10 @@ class Machine(Appliance):
     def list_tests(self, binary):
         return source_catalog(tests(ROOT), "REGISTER_MACHINE_TEST", metadata=True,
                               definitions=[ROOT / "include/machine/spec.h"])
+
+    def requirements(self):
+        return {test_id(source): NEEDS[source.parent.name] for source in tests(ROOT)
+                if source.parent.name in NEEDS}
 
     def preflight(self, args):
         arch = host_arch()

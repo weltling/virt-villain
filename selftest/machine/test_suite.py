@@ -274,6 +274,13 @@ class CatalogTests(unittest.TestCase):
                 self.assertIn(name, catalog)
                 self.assertIn(catalog[name][1], DOCUMENTS)
 
+    def test_hardware_of_one_architecture_is_not_tested_on_the_other(self):
+        needs = suite.create().requirements()
+        skipped = {arch: {name.rstrip("0123456789") for name, need in needs.items()
+                          if need.unmet(target.Target(arch=arch))}
+                   for arch in ("x86_64", "aarch64")}
+        self.assertEqual(skipped, {"x86_64": {"PL"}, "aarch64": {"IOAPIC", "LEGACY"}})
+
     def test_build_compiles_every_test(self):
         sources = suite.build(ROOT).sources(ROOT)
         self.assertTrue(set(TESTS) <= set(sources))
