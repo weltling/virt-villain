@@ -44,6 +44,7 @@
 #define CALL_SPIN_WAIT UINT64_C(0x0008)
 #define CALL_FAST (UINT64_C(1) << 16)
 #define CALL_REPS(count) ((uint64_t)(count) << 32)
+#define INVALID_INPUT 3
 #define APIC_BASE UINT32_C(0xfee00000)
 #define APIC_TPR UINT32_C(0x80)
 #define APIC_EOI UINT32_C(0xb0)
@@ -171,6 +172,18 @@ static inline __attribute__((always_inline)) void wait_interrupt(uint64_t deadli
                       :: [count] "i"(FIELD(interrupts)), [clock] "i"(CLOCK),
                          [deadline] "r"(deadline)
                       : "rax", "rcx", "rdx", "memory", "cc");
+}
+
+/* HvFlushVirtualAddressSpace input for VP0. Only 4 byte alignment is assumed. */
+static inline __attribute__((always_inline)) void flush_header(uint64_t address)
+{
+    volatile uint32_t *input = (void *)(uintptr_t)address;
+    input[0] = TLFS_STATE_BASE;
+    input[1] = 0;
+    input[2] = 0;
+    input[3] = 0;
+    input[4] = 1;
+    input[5] = 0;
 }
 
 #define CHECK(got, want, relation) do {                       \
@@ -664,6 +677,14 @@ static void guest_state(uint32_t vp)
         CHECK(rdmsr(TSC_PAGE), SCRATCH(0) | ENABLE, ==);
         wrmsr(TSC_PAGE, SCRATCH(0));
         CHECK(rdmsr(TSC_PAGE), SCRATCH(0), ==);
+    } else if (data->scenario == TLFS_INPUT_RESERVED) {
+        /* Each call is valid apart from one reserved bit of the input value. */
+        ENABLE_HYPERCALLS();
+        flush_header(SCRATCH(1));
+        CHECK(hypercall(CALL_FLUSH_SPACE | UINT64_C(1) << 63, SCRATCH(1), 0) & 0xffff,
+              INVALID_INPUT, ==);
+        CHECK(hypercall(CALL_FLUSH_SPACE | UINT64_C(1) << 45, SCRATCH(1), 0) & 0xffff,
+              INVALID_INPUT, ==);
     } else {
         goto done;
     }
@@ -896,6 +917,7 @@ test_result_t tlfs_run_state(enum tlfs_state_case scenario)
         break;
     case TLFS_FLUSH_SPACE:
     case TLFS_FLUSH_LIST:
+    case TLFS_INPUT_RESERVED:
         setup.privileges = TLFS_HV_ACCESS_HYPERCALL;
         setup.hypercalls = TLFS_CALL_FLUSH;
         break;
