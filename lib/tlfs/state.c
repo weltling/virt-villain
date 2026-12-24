@@ -50,6 +50,7 @@
 #define REPS_COMPLETE(result) ((result) >> 32 & 0xfff)
 #define INVALID_CODE 2
 #define INVALID_INPUT 3
+#define INVALID_ALIGNMENT 4
 #define APIC_BASE UINT32_C(0xfee00000)
 #define APIC_TPR UINT32_C(0x80)
 #define APIC_EOI UINT32_C(0xb0)
@@ -714,6 +715,10 @@ static void guest_state(uint32_t vp)
         list[1] = FLUSH_VA + TLFS_STATE_PAGE;
         uint64_t control = CALL_FLUSH_LIST | CALL_REPS(count) | CALL_START(count);
         CHECK(hypercall(control, SCRATCH(1), 0) & 0xffff, INVALID_INPUT, ==);
+    } else if (data->scenario == TLFS_INPUT_ALIGNMENT) {
+        ENABLE_HYPERCALLS();
+        flush_header(SCRATCH(1) + 4);
+        CHECK(hypercall(CALL_FLUSH_SPACE, SCRATCH(1) + 4, 0) & 0xffff, INVALID_ALIGNMENT, ==);
     } else {
         goto done;
     }
@@ -953,6 +958,7 @@ test_result_t tlfs_run_state(enum tlfs_state_case scenario)
     case TLFS_INPUT_START_INDEX:
     case TLFS_INPUT_RESUME:
     case TLFS_INPUT_VARIABLE_HEADER:
+    case TLFS_INPUT_ALIGNMENT:
         setup.privileges = TLFS_HV_ACCESS_HYPERCALL;
         setup.hypercalls = TLFS_CALL_FLUSH;
         break;
