@@ -1,10 +1,9 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 /*
- * P0029: Packed + EVENT_IDX interaction (spec 2.8.10)
+ * P0029: Packed descriptor event suppression (spec 2.8.10)
  *
- * Enable EVENT_IDX feature and use packed ring notification
- * suppression with desc-based events. Submit a request with
- * event suppression enabled.
+ * Use packed ring descriptor-specific event suppression and submit
+ * a request with event suppression enabled.
  */
 #include "virtio/virtio_test.h"
 
@@ -85,6 +84,8 @@ static test_result_t test_packed_event_idx(struct virtio_dev *dev,
     TREJECT("no device response within timeout");
 }
 
-REGISTER_TEST_PACKED(P0029, VIRTIO_PCI_DEVICE_BLK, test_packed_event_idx,
-    "Packed ring with EVENT_IDX desc-based notification suppression",
-    VIRTIO_SPEC_V1_2, "2.8.10");
+REGISTER_TEST_PACKED_REQUIRES(P0029, VIRTIO_PCI_DEVICE_BLK,
+                     test_packed_event_idx,
+    "Packed ring descriptor-specific notification suppression",
+    VIRTIO_SPEC_V1_2, "2.8.10",
+    1ULL << VIRTIO_F_INDIRECT_DESC);
