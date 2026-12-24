@@ -21,6 +21,7 @@
 #define SINT0 UINT32_C(0x40000090)
 #define STIMER0 UINT32_C(0x400000b0)
 #define COUNT0 (STIMER0 + 1)
+#define GUEST_IDLE UINT32_C(0x400000f0)
 #define GS_BASE UINT32_C(0xc0000101)
 #define ENABLE UINT64_C(1)
 #define LOCK UINT64_C(2)
@@ -874,6 +875,21 @@ static void guest_state(uint32_t vp)
             for (unsigned i = 0; i < TLFS_HV_CRASH_PARAMETERS; ++i)
                 CHECK(state->crash[i], CRASH_PARAMETER(i), ==);
         }
+    } else if (data->scenario == TLFS_GUEST_IDLE) {
+        apic_write(APIC_SPURIOUS, 0x1ff);
+        wrmsr(SIMP, SCRATCH(0) | ENABLE);
+        wrmsr(SINT0 + 1, TLFS_STATE_VECTOR);
+        wrmsr(SCONTROL, ENABLE);
+        uint64_t deadline = rdmsr(CLOCK) + TIMER_INTERVAL;
+        wrmsr(COUNT0, deadline);
+        wrmsr(STIMER0, TIMER_SINT | ENABLE);
+        /* IF is clear. The timer interrupt must still end the idle state and stay pending. */
+        rdmsr(GUEST_IDLE);
+        uint64_t woken = rdmsr(CLOCK);
+        CHECK(woken, deadline, >=);
+        CHECK(state->interrupts, 0, ==);
+        wait_interrupt(woken + TIMER_TIMEOUT);
+        CHECK(state->interrupts, 1, ==);
     } else {
         goto done;
     }
@@ -1198,6 +1214,11 @@ test_result_t tlfs_run_state(enum tlfs_state_case scenario)
     case TLFS_TIMER_PERIODIC:
     case TLFS_SINT_AUTO_EOI:
         setup.privileges = TLFS_ACCESS_TIMER | TLFS_ACCESS_SYNIC | TLFS_ACCESS_CLOCK;
+        break;
+    case TLFS_GUEST_IDLE:
+        setup.privileges = TLFS_ACCESS_GUEST_IDLE | TLFS_ACCESS_TIMER | TLFS_ACCESS_SYNIC |
+                           TLFS_ACCESS_CLOCK;
+        setup.features = TLFS_FEATURE_GUEST_IDLE;
         break;
     case TLFS_TPR_ALIAS:
         setup.mode = TLFS_STATE_PROTECTED;
