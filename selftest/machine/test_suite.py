@@ -301,17 +301,18 @@ class CatalogTests(unittest.TestCase):
 
 @unittest.skipUnless(shutil.which("cc"), "C compiler required")
 class GuestHelperTests(unittest.TestCase):
-    def test_iomem_ecam_and_checksum_helpers(self):
+    def test_guest_helpers_and_uart_overrun(self):
         sources = ["selftest/machine/test_guest.c", "lib/machine/pci.c", "lib/machine/acpi.c",
                    "lib/machine/acpidbg.c", "lib/machine/aml.c", "lib/machine/device.c",
                    "lib/machine/resource.c", "lib/rig/pci.c", "lib/rig/pci_cap.c",
                    "lib/rig/platform.c", "lib/rig/util.c"]
         with tempfile.TemporaryDirectory() as work:
             binary = Path(work) / "test"
-            subprocess.run(["cc", "-O2", "-Wall", "-Wextra", "-Werror", "-I", str(ROOT / "include"),
+            subprocess.run(["cc", "-O2", "-Wall", "-Wextra", "-Werror", "-ffunction-sections",
+                            "-fdata-sections", "-Wl,--gc-sections", "-I", str(ROOT / "include"),
                             '-DRIG_TAG="machine"', "-o", str(binary),
                             *(str(ROOT / source) for source in sources)],
-                           check=True, capture_output=True, text=True)
+                           check=True, text=True)
             result = subprocess.run([str(binary)], capture_output=True, text=True, timeout=30)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("machine guest helper checks passed", result.stdout)

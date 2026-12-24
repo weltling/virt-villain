@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 /* Host checks for the machine guest helpers that need no device. */
 #include <assert.h>
+#include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -12,6 +13,7 @@
 #include "machine/pci.h"
 #include "machine/device.h"
 #include "machine/resource.h"
+#include "../../tests/machine/primecell/pl0005_uart.c"
 
 static void write_file(const char *path, const char *text)
 {
@@ -176,6 +178,83 @@ static void debugger_arguments(void)
     assert(!strcmp(text, "(5B 4D DB)"));
 }
 
+static struct {
+    uint32_t character, status, interrupts, mask;
+    bool full, omit_overrun_status, keep_overrun_status;
+} uart_fixture;
+
+uint32_t machine_primecell_read(const struct machine_primecell *cell, unsigned offset)
+{
+    assert(cell == &uart);
+    switch (offset) {
+    case UART_FR:
+        return FR_TXFE | (uart_fixture.full ? FR_RXFF : FR_RXFE);
+    case UART_DR:
+        assert(uart_fixture.full);
+        uart_fixture.full = false;
+        uart_fixture.interrupts &= ~INT_RX;
+        return uart_fixture.character;
+    case UART_RSR:
+        return uart_fixture.status;
+    case UART_RIS:
+        return uart_fixture.interrupts;
+    case UART_MIS:
+        return uart_fixture.interrupts & uart_fixture.mask;
+    default:
+        assert(false);
+        return 0;
+    }
+}
+
+void machine_primecell_write(const struct machine_primecell *cell, unsigned offset, uint32_t value)
+{
+    assert(cell == &uart);
+    switch (offset) {
+    case UART_DR:
+        if (uart_fixture.full) {
+            uart_fixture.interrupts |= INT_OE;
+            if (!uart_fixture.omit_overrun_status)
+                uart_fixture.status |= ERROR_OVERRUN;
+        } else {
+            uart_fixture.character = value;
+            uart_fixture.full = true;
+            uart_fixture.interrupts |= INT_RX;
+        }
+        break;
+    case UART_RSR:
+        if (!uart_fixture.keep_overrun_status)
+            uart_fixture.status = 0;
+        break;
+    case UART_IMSC:
+        uart_fixture.mask = value;
+        break;
+    case UART_ICR:
+        uart_fixture.interrupts &= ~value;
+        break;
+    case UART_CR:
+    case UART_LCRH:
+    case UART_IBRD:
+    case UART_FBRD:
+        break;
+    default:
+        assert(false);
+    }
+}
+
+static void uart_overrun_status(void)
+{
+    failures = 0;
+    check_fifo(1, LCRH_8BIT);
+    assert(failures == 0);
+    uart_fixture.omit_overrun_status = true;
+    check_fifo(1, LCRH_8BIT);
+    assert(failures == 1);
+    uart_fixture.omit_overrun_status = false;
+    uart_fixture.keep_overrun_status = true;
+    check_fifo(1, LCRH_8BIT);
+    assert(failures == 2);
+}
+
 int main(void)
 {
     char path[] = "/tmp/machine-iomem-XXXXXX";
@@ -189,6 +268,7 @@ int main(void)
     resource_templates();
     fixed_ports_and_ids();
     debugger_arguments();
+    uart_overrun_status();
     const uint8_t table[] = {1, 2, 3, 0xfa};
     assert(machine_acpi_sum(table, sizeof(table)) == 0);
     assert(machine_acpi_sum(table, 3) == 6);

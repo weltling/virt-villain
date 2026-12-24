@@ -8,9 +8,10 @@
  * transmitter and the modem outputs back to the receiver and the modem
  * inputs, section 2.4.3. The receive FIFO keeps 16 characters, or 32 from
  * revision r1p5 on, in their order. One more character sets the overrun
- * error in UARTRSR and UARTRIS, and a write to UARTECR clears it in UARTRSR.
- * The masked interrupt status is the raw status with the mask, and UARTICR
- * clears an interrupt. The test uses a UART that does not carry the console.
+ * error in UARTRSR and UARTRIS. A write to UARTECR clears it in UARTRSR
+ * without reading the receive FIFO. The masked interrupt status is the raw
+ * status with the mask, and UARTICR clears an interrupt. The test uses a
+ * UART that does not carry the console.
  */
 #include <inttypes.h>
 #include <unistd.h>
@@ -20,6 +21,7 @@
 #define UART_PART 0x011
 #define UART_DR 0x000
 #define UART_RSR 0x004
+#define UART_ECR UART_RSR
 #define UART_FR 0x018
 #define FR_CTS 0x001u
 #define FR_DSR 0x002u
@@ -74,7 +76,7 @@ static void setup(uint32_t line, uint32_t control)
     put(UART_IBRD, 1);
     put(UART_FBRD, 0);
     put(UART_LCRH, line);
-    put(UART_RSR, 0);
+    put(UART_ECR, 0);
     put(UART_ICR, ALL_INTERRUPTS);
     put(UART_CR, control);
 }
@@ -167,9 +169,15 @@ static void check_fifo(unsigned depth, uint32_t line)
     if (!send_character(0x7e))
         return;
     raw = get(UART_RIS);
-    if (!(raw & INT_OE))
-        MACHINE_REPORT(failures, "character %u sets no overrun interrupt, UARTRIS reads 0x%03"
-                       PRIx32, depth + 1, raw);
+    errors = get(UART_RSR);
+    if (!(raw & INT_OE) || !(errors & ERROR_OVERRUN))
+        MACHINE_REPORT(failures, "character %u does not report overrun in both registers,"
+                       " UARTRIS reads 0x%03" PRIx32 " and UARTRSR reads 0x%" PRIx32,
+                       depth + 1, raw, errors);
+    put(UART_ECR, 0);
+    errors = get(UART_RSR);
+    if (errors & ERROR_OVERRUN)
+        MACHINE_REPORT(failures, "UARTECR does not clear overrun, UARTRSR reads 0x%" PRIx32, errors);
     for (unsigned i = 0; i < depth; ++i) {
         uint32_t value = get(UART_DR) & 0xff;
         if (value != ((0x41 + i) & 0xff))
@@ -178,12 +186,11 @@ static void check_fifo(unsigned depth, uint32_t line)
     }
     if (!flags(FR_RXFE, FR_RXFE))
         MACHINE_REPORT(failures, "the receiver holds more than %u characters", depth);
-    put(UART_RSR, 0);
     put(UART_ICR, ALL_INTERRUPTS);
     raw = get(UART_RIS);
-    if ((get(UART_RSR) & ERROR_OVERRUN) || (raw & (INT_OE | INT_RX)))
-        MACHINE_REPORT(failures, "UARTRSR reads 0x%" PRIx32 " and UARTRIS 0x%03" PRIx32
-                       " after both were cleared", get(UART_RSR), raw);
+    if (raw & (INT_OE | INT_RX))
+        MACHINE_REPORT(failures, "UARTICR does not clear receive interrupts, UARTRIS reads 0x%03"
+                       PRIx32, raw);
 }
 
 static test_result_t uart_registers(void *context)
