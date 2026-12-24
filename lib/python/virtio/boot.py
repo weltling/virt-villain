@@ -39,7 +39,7 @@ def prepare(backend, kernel, initramfs, cmdline, options):
         return
     if backend.name == "ch":
         cmdline = f"vv.boot_pci=0000:00:{backend.boot_pci_slot:02x}.0 {cmdline}"
-    esp = Path(options["esp"])
+    esp = boot.esp_directory(options["esp"])
     files = {path.relative_to(esp).as_posix(): path
              for path in esp.rglob("*") if path.is_file()}
     if not any(name.upper() == "EFI/BOOT/BOOTX64.EFI" for name in files):

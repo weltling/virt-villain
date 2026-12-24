@@ -106,6 +106,18 @@ class BootTests(unittest.TestCase):
                         self.fail("A failed image must not launch")
                 self.assertFalse(build.call_args.args[0].parent.exists())
 
+    def test_uefi_rejects_an_esp_file_before_building(self):
+        with tempfile.TemporaryDirectory() as work:
+            esp = Path(work) / "esp"
+            esp.touch()
+            options = {"boot": "uefi", "firmware": "/firmware", "esp": str(esp)}
+            with patch.object(boot.platform, "machine", return_value="x86_64"), \
+                 patch.object(boot.boot, "build_image") as build:
+                with self.assertRaisesRegex(RuntimeError, "ESP path is not a directory"):
+                    with boot.prepare(vmm.Qemu("/qemu"), "/kernel", "/archive", "", options):
+                        self.fail("An ESP file must not launch")
+            build.assert_not_called()
+
     def test_invalid_boot_combinations_fail_before_building(self):
         for backend, options in (
                 (vmm.OpenVmm("/vmm"), {"accel": "mshv"}),

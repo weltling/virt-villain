@@ -32,6 +32,7 @@ def grub_config(cmdline):
 
 
 def validate_boot_inputs(kernel, initramfs, esp, firmware=FIRMWARE):
+    esp = boot.esp_directory(esp)
     boot.validate_inputs(kernel, initramfs, firmware, hyperv_boot.checks(esp))
 
 

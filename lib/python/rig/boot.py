@@ -72,6 +72,14 @@ def grub_config(cmdline, *, title, before_linux="", after_linux=""):
     )
 
 
+def esp_directory(value):
+    """Check that the caller supplied a directory of ESP components."""
+    path = Path(value)
+    if not path.is_dir():
+        raise RuntimeError(f"ESP path is not a directory: {path}")
+    return path
+
+
 def validate_inputs(kernel, initramfs, firmware, checks=()):
     """Check the generic boot inputs, extra checks and image tools before any output."""
     errors = check_files([
