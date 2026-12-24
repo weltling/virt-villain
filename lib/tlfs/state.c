@@ -43,6 +43,7 @@
 #define CALL_FLUSH_LIST UINT64_C(0x0003)
 #define CALL_UNASSIGNED UINT64_C(0x0005)
 #define CALL_SPIN_WAIT UINT64_C(0x0008)
+#define CALL_CLUSTER_IPI UINT64_C(0x000b)
 #define CALL_FAST (UINT64_C(1) << 16)
 #define CALL_VARIABLE(size) ((uint64_t)(size) << 17)
 #define CALL_REPS(count) ((uint64_t)(count) << 32)
@@ -771,6 +772,12 @@ static void guest_state(uint32_t vp)
                              [port] "i"(TLFS_EXIT_PORT)
                           : "rax", "memory");
         goto done;
+    } else if (data->scenario == TLFS_IPI_SELF) {
+        ENABLE_HYPERCALLS();
+        apic_write(APIC_SPURIOUS, 0x1ff);
+        CHECK(hypercall(CALL_CLUSTER_IPI | CALL_FAST, TLFS_STATE_VECTOR, 1) & 0xffff, 0, ==);
+        wait_interrupt(rdmsr(CLOCK) + TIMER_TIMEOUT);
+        CHECK(state->interrupts, 1, ==);
     } else {
         goto done;
     }
@@ -1023,6 +1030,11 @@ test_result_t tlfs_run_state(enum tlfs_state_case scenario)
     case TLFS_INPUT_GPA_RANGE:
         setup.privileges = TLFS_HV_ACCESS_HYPERCALL;
         setup.hypercalls = TLFS_CALL_FLUSH;
+        break;
+    case TLFS_IPI_SELF:
+        setup.privileges = TLFS_HV_ACCESS_HYPERCALL | TLFS_ACCESS_CLOCK;
+        setup.hypercalls = TLFS_CALL_CLUSTER_IPI;
+        setup.lapic = true;
         break;
     case TLFS_CLOCK_PROGRESS:
     case TLFS_CLOCK_READ_ONLY:
