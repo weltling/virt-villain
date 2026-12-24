@@ -52,6 +52,7 @@
 #define INVALID_CODE 2
 #define INVALID_INPUT 3
 #define INVALID_ALIGNMENT 4
+#define INVALID_PARAMETER 5
 /* No x64 GPA space extends beyond 52 bits. */
 #define GPA_LIMIT (UINT64_C(1) << 52)
 #define APIC_BASE UINT32_C(0xfee00000)
@@ -790,6 +791,9 @@ static void guest_state(uint32_t vp)
         unsigned target = vp == 1;
         wait_interrupt(rdmsr(CLOCK) + (target ? TIMER_TIMEOUT : TIMER_INTERVAL));
         CHECK(state->interrupts, target, ==);
+    } else if (data->scenario == TLFS_IPI_VECTOR) {
+        ENABLE_HYPERCALLS();
+        CHECK(hypercall(CALL_CLUSTER_IPI | CALL_FAST, 0x0f, 1) & 0xffff, INVALID_PARAMETER, ==);
     } else {
         goto done;
     }
@@ -1048,6 +1052,11 @@ test_result_t tlfs_run_state(enum tlfs_state_case scenario)
         __attribute__((fallthrough));
     case TLFS_IPI_SELF:
         setup.privileges = TLFS_HV_ACCESS_HYPERCALL | TLFS_ACCESS_CLOCK;
+        setup.hypercalls = TLFS_CALL_CLUSTER_IPI;
+        setup.lapic = true;
+        break;
+    case TLFS_IPI_VECTOR:
+        setup.privileges = TLFS_HV_ACCESS_HYPERCALL;
         setup.hypercalls = TLFS_CALL_CLUSTER_IPI;
         setup.lapic = true;
         break;
