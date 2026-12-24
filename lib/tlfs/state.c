@@ -46,6 +46,7 @@
 #define CALL_FAST (UINT64_C(1) << 16)
 #define CALL_REPS(count) ((uint64_t)(count) << 32)
 #define CALL_START(index) ((uint64_t)(index) << 48)
+#define REPS_COMPLETE(result) ((result) >> 32 & 0xfff)
 #define INVALID_CODE 2
 #define INVALID_INPUT 3
 #define APIC_BASE UINT32_C(0xfee00000)
@@ -575,10 +576,13 @@ static void guest_state(uint32_t vp)
     } else if (data->scenario == TLFS_SPIN_WAIT) {
         ENABLE_HYPERCALLS();
         CHECK(hypercall(CALL_SPIN_WAIT | CALL_FAST, 1, 0) & 0xffff, 0, ==);
-    } else if (data->scenario == TLFS_FLUSH_SPACE || data->scenario == TLFS_FLUSH_LIST) {
+    } else if (data->scenario == TLFS_FLUSH_SPACE || data->scenario == TLFS_FLUSH_LIST ||
+               data->scenario == TLFS_INPUT_RESUME) {
         volatile uint64_t *pte = (void *)(uintptr_t)TLFS_STATE_PT;
         volatile uint64_t *input = (void *)(uintptr_t)SCRATCH(1);
-        unsigned list = data->scenario == TLFS_FLUSH_LIST;
+        unsigned list = data->scenario != TLFS_FLUSH_SPACE;
+        /* A rep start index of one leaves the first list element to an earlier call. */
+        unsigned first = data->scenario == TLFS_INPUT_RESUME;
         ENABLE_HYPERCALLS();
         for (unsigned i = 0; i < 4; ++i)
             *(volatile uint64_t *)(uintptr_t)SCRATCH(2 + i) = MARKER(i);
@@ -595,12 +599,13 @@ static void guest_state(uint32_t vp)
         input[2] = 1;
         input[3] = FLUSH_VA;
         input[4] = FLUSH_VA + TLFS_STATE_PAGE;
-        uint64_t result = hypercall(list ? CALL_FLUSH_LIST | CALL_REPS(2) : CALL_FLUSH_SPACE,
-                                    SCRATCH(1), 0);
+        uint64_t control = list ? CALL_FLUSH_LIST | CALL_REPS(2) | CALL_START(first) :
+                                  CALL_FLUSH_SPACE;
+        uint64_t result = hypercall(control, SCRATCH(1), 0);
         CHECK(result & 0xffff, 0, ==);
         if (list)
-            CHECK((result >> 32) & 0xfff, 2, ==);
-        for (unsigned i = 0; i < 2; ++i)
+            CHECK(REPS_COMPLETE(result), 2, ==);
+        for (unsigned i = first; i < 2; ++i)
             CHECK(*(volatile uint64_t *)(uintptr_t)(FLUSH_VA + i * TLFS_STATE_PAGE),
                   MARKER(2 + i), ==);
     } else if (data->scenario == TLFS_SYNIC_VERSION) {
@@ -943,6 +948,7 @@ test_result_t tlfs_run_state(enum tlfs_state_case scenario)
     case TLFS_INPUT_SIMPLE_REPS:
     case TLFS_INPUT_ZERO_REPS:
     case TLFS_INPUT_START_INDEX:
+    case TLFS_INPUT_RESUME:
         setup.privileges = TLFS_HV_ACCESS_HYPERCALL;
         setup.hypercalls = TLFS_CALL_FLUSH;
         break;
