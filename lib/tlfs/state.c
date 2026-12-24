@@ -47,6 +47,7 @@
 #define CALL_FLUSH_SPACE_EX UINT64_C(0x0013)
 #define CALL_FLUSH_LIST_EX UINT64_C(0x0014)
 #define CALL_CLUSTER_IPI_EX UINT64_C(0x0015)
+#define CALL_POST_MESSAGE UINT64_C(0x005c)
 #define CALL_FAST (UINT64_C(1) << 16)
 #define CALL_VARIABLE(size) ((uint64_t)(size) << 17)
 #define CALL_REPS(count) ((uint64_t)(count) << 32)
@@ -56,8 +57,10 @@
 #define INVALID_INPUT 3
 #define INVALID_ALIGNMENT 4
 #define INVALID_PARAMETER 5
+#define INVALID_CONNECTION 0x12
 #define SET_SPARSE 0
 #define SET_ALL 1
+#define UNKNOWN_CONNECTION UINT32_C(0xabcdef)
 /* No x64 GPA space extends beyond 52 bits. */
 #define GPA_LIMIT (UINT64_C(1) << 52)
 #define APIC_BASE UINT32_C(0xfee00000)
@@ -841,6 +844,15 @@ static void guest_state(uint32_t vp)
         input[1] = 2;
         input[2] = 0;
         CHECK(hypercall(CALL_CLUSTER_IPI_EX, SCRATCH(1), 0) & 0xffff, INVALID_PARAMETER, ==);
+    } else if (data->scenario == TLFS_POST_MESSAGE) {
+        volatile uint32_t *input = (void *)(uintptr_t)SCRATCH(1);
+        ENABLE_HYPERCALLS();
+        /* Connection ID and padding, then a valid message type and payload size. */
+        input[0] = UNKNOWN_CONNECTION;
+        input[1] = 0;
+        input[2] = 1;
+        input[3] = 8;
+        CHECK(hypercall(CALL_POST_MESSAGE, SCRATCH(1), 0) & 0xffff, INVALID_CONNECTION, ==);
     } else {
         goto done;
     }
@@ -1123,6 +1135,10 @@ test_result_t tlfs_run_state(enum tlfs_state_case scenario)
         setup.privileges = TLFS_HV_ACCESS_HYPERCALL;
         setup.hypercalls = TLFS_CALL_CLUSTER_IPI | TLFS_CALL_EX_MASKS;
         setup.lapic = true;
+        break;
+    case TLFS_POST_MESSAGE:
+        setup.privileges = TLFS_HV_ACCESS_HYPERCALL;
+        setup.call_privileges = TLFS_ACCESS_POST_MESSAGES;
         break;
     case TLFS_CLOCK_PROGRESS:
     case TLFS_CLOCK_READ_ONLY:
