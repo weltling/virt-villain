@@ -16,6 +16,16 @@ class ShortFirstHelpFormatter(argparse.RawDescriptionHelpFormatter):
         return ", ".join(action.option_strings) + " " + args_string
 
 
+def add_test_ids(parser):
+    parser.add_argument("tests", nargs="*", metavar="TEST",
+                        help="Test IDs to run (default: all)")
+
+
+def add_test_order(parser):
+    parser.add_argument("--order", choices=("default", "fast", "alpha", "random", "reverse"),
+                        default="default", help="Test execution order (default: default)")
+
+
 def normalize_memory(value):
     value = value.strip().upper()
     match = re.fullmatch(r"(\d+)\s*([KMGTPE])(?:I?B)?", value)

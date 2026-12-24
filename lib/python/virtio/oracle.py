@@ -97,16 +97,11 @@ def build_parser():
         help="Configure console oracle without VIRTIO_CONSOLE_F_EMERG_WRITE")
 
     g_sel = parser.add_argument_group("test selection")
-    g_sel.add_argument(
-        "tests", nargs="*", metavar="TEST",
-        help="Run only these test IDs (default: all compiled tests)")
+    cli.add_test_ids(g_sel)
     g_sel.add_argument(
         "--list", action="store_true",
         help="List compiled oracle tests and exit")
-    g_sel.add_argument(
-        "--order", choices=["default", "fast", "alpha", "random", "reverse"],
-        default="default",
-        help="Test execution order (default: default)")
+    cli.add_test_order(g_sel)
 
     g_exec = parser.add_argument_group("execution")
     g_exec.add_argument(

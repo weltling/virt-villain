@@ -20,7 +20,7 @@ import uuid
 from rig import execution, process, reporting
 from rig.artifacts import sha256
 from rig.build import BuildSpec
-from rig.cli import canonicalize_tests
+from rig.cli import add_test_ids, canonicalize_tests
 from rig.console import FileFollower
 from rig.vmm import SmbiosIdentity, observe_host_backend
 
@@ -675,7 +675,7 @@ def launch(appliance, args, selected, descriptions=None, *, skip_reasons=None):
 def parse_args(appliance, argv):
     parser = argparse.ArgumentParser(description=f"{appliance.name} appliance suite",
                                      allow_abbrev=False)
-    parser.add_argument("tests", nargs="*", help="Test IDs in any letter case. Defaults to all.")
+    add_test_ids(parser)
     listing = parser.add_mutually_exclusive_group()
     listing.add_argument("--list", action="store_true", help="Show the padded test listing")
     listing.add_argument("--list-tsv", action="store_true",

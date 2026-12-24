@@ -568,8 +568,7 @@ def main(argv=None):
                        help="Open block backing files with O_DIRECT")
 
     g_sel = parser.add_argument_group("test selection")
-    g_sel.add_argument("tests", nargs="*", metavar="TEST",
-                       help="Test IDs to run (default: all)")
+    cli.add_test_ids(g_sel)
     g_sel.add_argument("-i", "--include", action="append", default=[],
                        metavar="GLOB",
                        help="Run tests matching shell GLOB, repeatable")
@@ -585,12 +584,7 @@ def main(argv=None):
                        help="Skip tests from directory NAME, repeatable")
     g_sel.add_argument("--skip-unsupported", action="store_true",
                        help="Probe the VMM and drop tests it cannot run")
-    g_sel.add_argument("--order",
-                       choices=["default", "fast", "alpha", "random",
-                                "reverse"],
-                       default="default",
-                       help="Execution order, one of default, fast, alpha, "
-                            "random or reverse (default: default)")
+    cli.add_test_order(g_sel)
     g_sel.add_argument("--batch", type=int, default=0, metavar="N",
                        help="Run N tests per VM boot, 0 disables (default: 0)")
 
