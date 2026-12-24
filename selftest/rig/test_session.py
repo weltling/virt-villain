@@ -122,7 +122,8 @@ class SessionTests(unittest.TestCase):
         self.assertEqual(machine_output.getvalue(), "")
 
     def test_unit_report_writes_log(self):
-        with tempfile.TemporaryDirectory() as log_dir:
+        with tempfile.TemporaryDirectory() as directory:
+            log_dir = os.path.join(directory, "logs", "nested")
             run, human = self.make(log_dir=log_dir)
             run.report("B", "FAIL", "trace\n")
             with open(os.path.join(log_dir, "B.log")) as stream:

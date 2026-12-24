@@ -144,6 +144,8 @@ class Session:
         self.human = human
         self.console = console
         self.log_dir = log_dir
+        if log_dir:
+            os.makedirs(log_dir, exist_ok=True)
         self.stream = stream or sys.stdout
         self.lock = lock or threading.Lock()
         self.tty = self.stream.isatty()

@@ -739,9 +739,6 @@ def main(argv=None):
         print("Note: --io-engine aio requires direct IO on QEMU, "
               "enabling cache.direct=on", file=sys.stderr)
 
-    if args.log_dir:
-        os.makedirs(args.log_dir, exist_ok=True)
-
     if not os.path.isfile(args.initramfs):
         sys.exit(f"{args.initramfs} not found. Run 'make virtio-initramfs' first "
                  "or select an archive with --initramfs.")

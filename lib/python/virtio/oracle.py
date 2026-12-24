@@ -175,9 +175,6 @@ def main(argv=None):
     print(f"Running {len(selected)} test(s) against oracle {oracle_path}\n",
           file=human)
 
-    if args.log_dir:
-        os.makedirs(args.log_dir, exist_ok=True)
-
     lock = threading.Lock()
     stopped = threading.Event()
     report = session.Session(
