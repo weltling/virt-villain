@@ -17,7 +17,7 @@ import threading
 import time
 import uuid
 
-from rig import host, images, metadata, metrics, process, sockets
+from rig import cli, host, images, metadata, metrics, process, sockets
 from rig.host import has_effective_capability
 from virtio import vmm
 from virtio.cli import add_block_io, add_disk_format
@@ -672,7 +672,8 @@ def format_comparison(comparison):
 
 
 def parse_args(argv=None):
-    parser = argparse.ArgumentParser(description="Measure virtio request throughput")
+    parser = argparse.ArgumentParser(description="Measure virtio request throughput",
+                                     formatter_class=cli.ShortFirstHelpFormatter)
     parser.add_argument("-m", "--vmm", metavar="PATH")
     parser.add_argument("--compare", nargs=2,
                         metavar=("BASELINE", "CANDIDATE"))
