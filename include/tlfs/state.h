@@ -58,6 +58,7 @@ enum {
 #define TLFS_ACCESS_SIGNAL_EVENTS (1U << 5)
 /* CPUID 0x40000003 EDX features. */
 #define TLFS_FEATURE_GUEST_IDLE (1U << 5)
+#define TLFS_FEATURE_CRASH_MSRS (1U << 10)
 #define TLFS_FEATURE_HYPERCALL_LOCK (1U << 18)
 #define TLFS_FEATURE_DIRECT_TIMERS (1U << 19)
 /* Hypercalls that require a CPUID 0x40000004 recommendation. */
@@ -107,6 +108,9 @@ struct tlfs_state {
     uint64_t interrupt_time;
     volatile uint32_t interrupts;
     volatile uint32_t in_service;
+    /* Written by the provider for each crash notification that the parent receives. */
+    volatile uint32_t crash_notifications;
+    uint64_t crash[TLFS_HV_CRASH_PARAMETERS];
 };
 
 struct tlfs_state_data {
@@ -129,5 +133,7 @@ test_result_t tlfs_prepare_state(void *memory, const struct tlfs_state_setup *se
                                  struct tlfs_state_entry entry[TLFS_STATE_VPS]);
 /* Runs the VPs in index order until each exits. A VP that yields runs again in the next round. */
 test_result_t tlfs_schedule_state(void *memory, unsigned vps, tlfs_state_run run, void *context);
+void tlfs_report_crash(void *memory, unsigned vp,
+                       const uint64_t parameters[TLFS_HV_CRASH_PARAMETERS]);
 
 #endif

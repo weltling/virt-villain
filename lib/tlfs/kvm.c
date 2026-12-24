@@ -239,6 +239,7 @@ test_result_t tlfs_kvm_probe_vp_index(int advertise, int *guest_gp, struct tlfs_
 }
 
 struct state_vcpus {
+    void *memory;
     int fd[TLFS_STATE_VPS];
     struct kvm_run *run[TLFS_STATE_VPS];
 };
@@ -281,6 +282,42 @@ static test_result_t start_state_vp(int vcpu, bool synic, const struct tlfs_stat
     return TEST_PASS;
 }
 
+/* A VMM advertises CrashNotify through the host value of the crash control MSR. */
+static test_result_t enable_crash_notify(int vcpu)
+{
+    struct {
+        struct kvm_msrs header;
+        struct kvm_msr_entry entry;
+    } msrs = {
+        .header.nmsrs = 1,
+        .entry = {.index = TLFS_HV_MSR_CRASH_CTL, .data = TLFS_HV_CRASH_NOTIFY},
+    };
+    if (KVM_CALL(vcpu, KVM_SET_MSRS, &msrs.header) != 1) {
+        puts("tlfs-infra cannot set the KVM crash control MSR");
+        return TEST_INFRA;
+    }
+    return TEST_PASS;
+}
+
+static test_result_t report_crash(int vcpu, void *memory, unsigned vp)
+{
+    struct {
+        struct kvm_msrs header;
+        struct kvm_msr_entry entries[TLFS_HV_CRASH_PARAMETERS];
+    } msrs = {.header.nmsrs = TLFS_HV_CRASH_PARAMETERS};
+    uint64_t parameters[TLFS_HV_CRASH_PARAMETERS];
+    for (unsigned i = 0; i < TLFS_HV_CRASH_PARAMETERS; ++i)
+        msrs.entries[i].index = TLFS_HV_MSR_CRASH_P0 + i;
+    if (KVM_CALL(vcpu, KVM_GET_MSRS, &msrs.header) != TLFS_HV_CRASH_PARAMETERS) {
+        puts("tlfs-infra cannot read the KVM crash parameter MSRs");
+        return TEST_INFRA;
+    }
+    for (unsigned i = 0; i < TLFS_HV_CRASH_PARAMETERS; ++i)
+        parameters[i] = msrs.entries[i].data;
+    tlfs_report_crash(memory, vp, parameters);
+    return TEST_PASS;
+}
+
 static test_result_t run_state_vp(void *context, unsigned vp, unsigned *port, uint8_t *value)
 {
     struct state_vcpus *vcpus = context;
@@ -290,6 +327,13 @@ static test_result_t run_state_vp(void *context, unsigned vp, unsigned *port, ui
             return TEST_INFRA;
         if (run->exit_reason == KVM_EXIT_HYPERV && run->hyperv.type == KVM_EXIT_HYPERV_SYNIC)
             continue;
+        /* Like a VMM, record the crash notification and let the VP continue. */
+        if (run->exit_reason == KVM_EXIT_SYSTEM_EVENT &&
+            run->system_event.type == KVM_SYSTEM_EVENT_CRASH) {
+            if (report_crash(vcpus->fd[vp], vcpus->memory, vp) != TEST_PASS)
+                return TEST_INFRA;
+            continue;
+        }
         if (run->exit_reason == KVM_EXIT_IO && run->io.direction == KVM_EXIT_IO_OUT &&
             run->io.size == 1 && run->io.count == 1) {
             *port = run->io.port;
@@ -299,7 +343,7 @@ static test_result_t run_state_vp(void *context, unsigned vp, unsigned *port, ui
         printf("tlfs-fail missing state completion: KVM exit=%u\n", run->exit_reason);
         return TEST_FAIL;
     }
-    puts("tlfs-infra too many KVM SynIC exits");
+    puts("tlfs-infra too many KVM exits without a state port access");
     return TEST_INFRA;
 }
 
@@ -345,6 +389,7 @@ test_result_t tlfs_execute_state(const struct tlfs_state_setup *setup)
         perror("mmap KVM state guest memory");
         goto out;
     }
+    vcpus.memory = memory;
     struct tlfs_state_entry entry[TLFS_STATE_VPS];
     if (tlfs_prepare_state(memory, setup, entry) != TEST_PASS)
         goto out;
@@ -372,6 +417,9 @@ test_result_t tlfs_execute_state(const struct tlfs_state_setup *setup)
             if (KVM_CALL(vcpus.fd[i], KVM_SET_MP_STATE, &mp) < 0)
                 goto out;
         }
+        if (i == 0 && (setup->features & TLFS_FEATURE_CRASH_MSRS) &&
+            enable_crash_notify(vcpus.fd[i]) != TEST_PASS)
+            goto out;
         if (start_state_vp(vcpus.fd[i], synic, &entry[i]) != TEST_PASS)
             goto out;
         vcpus.run[i] = mmap(NULL, run_size, PROT_READ | PROT_WRITE, MAP_SHARED, vcpus.fd[i], 0);

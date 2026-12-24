@@ -867,6 +867,14 @@ test_result_t tlfs_schedule_state(void *memory, unsigned vps, tlfs_state_run run
     return TEST_PASS;
 }
 
+void tlfs_report_crash(void *memory, unsigned vp,
+                       const uint64_t parameters[TLFS_HV_CRASH_PARAMETERS])
+{
+    struct tlfs_state *state = vp_state(memory, vp);
+    memcpy(state->crash, parameters, sizeof(state->crash));
+    ++state->crash_notifications;
+}
+
 test_result_t tlfs_run_state(enum tlfs_state_case scenario)
 {
     struct tlfs_state_setup setup = {.scenario = scenario, .vps = 1};
