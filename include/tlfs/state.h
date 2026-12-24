@@ -24,6 +24,7 @@ enum tlfs_state_case {
     TLFS_IPI_RESERVED, TLFS_IPI_EX_SPARSE, TLFS_IPI_EX_ALL,
     TLFS_IPI_EX_FORMAT, TLFS_FLUSH_SPACE_EX, TLFS_FLUSH_LIST_EX,
     TLFS_POST_MESSAGE, TLFS_SIGNAL_EVENT, TLFS_CRASH_PARAMETERS,
+    TLFS_CRASH_CONTROL,
 };
 
 /* Guest RAM. The first 2 MiB are identity mapped for long mode scenarios. */

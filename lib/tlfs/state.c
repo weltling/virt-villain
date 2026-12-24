@@ -864,6 +864,8 @@ static void guest_state(uint32_t vp)
             wrmsr(TLFS_HV_MSR_CRASH_P0 + i, CRASH_PARAMETER(i));
         for (unsigned i = 0; i < TLFS_HV_CRASH_PARAMETERS; ++i)
             CHECK(rdmsr(TLFS_HV_MSR_CRASH_P0 + i), CRASH_PARAMETER(i), ==);
+    } else if (data->scenario == TLFS_CRASH_CONTROL) {
+        CHECK(rdmsr(TLFS_HV_MSR_CRASH_CTL) & TLFS_HV_CRASH_NOTIFY, TLFS_HV_CRASH_NOTIFY, ==);
     } else {
         goto done;
     }
@@ -1156,6 +1158,7 @@ test_result_t tlfs_run_state(enum tlfs_state_case scenario)
         setup.call_privileges = TLFS_ACCESS_SIGNAL_EVENTS;
         break;
     case TLFS_CRASH_PARAMETERS:
+    case TLFS_CRASH_CONTROL:
         setup.features = TLFS_FEATURE_CRASH_MSRS;
         break;
     case TLFS_CLOCK_PROGRESS:
