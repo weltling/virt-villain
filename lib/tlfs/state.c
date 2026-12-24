@@ -44,6 +44,7 @@
 #define CALL_UNASSIGNED UINT64_C(0x0005)
 #define CALL_SPIN_WAIT UINT64_C(0x0008)
 #define CALL_FAST (UINT64_C(1) << 16)
+#define CALL_VARIABLE(size) ((uint64_t)(size) << 17)
 #define CALL_REPS(count) ((uint64_t)(count) << 32)
 #define CALL_START(index) ((uint64_t)(index) << 48)
 #define REPS_COMPLETE(result) ((result) >> 32 & 0xfff)
@@ -696,11 +697,13 @@ static void guest_state(uint32_t vp)
     } else if (data->scenario == TLFS_INPUT_CODE) {
         ENABLE_HYPERCALLS();
         CHECK(hypercall(CALL_UNASSIGNED, SCRATCH(1), 0) & 0xffff, INVALID_CODE, ==);
-    } else if (data->scenario == TLFS_INPUT_SIMPLE_REPS) {
+    } else if (data->scenario == TLFS_INPUT_SIMPLE_REPS ||
+               data->scenario == TLFS_INPUT_VARIABLE_HEADER) {
+        unsigned reps = data->scenario == TLFS_INPUT_SIMPLE_REPS;
         ENABLE_HYPERCALLS();
         flush_header(SCRATCH(1));
-        CHECK(hypercall(CALL_FLUSH_SPACE | CALL_REPS(1), SCRATCH(1), 0) & 0xffff,
-              INVALID_INPUT, ==);
+        uint64_t control = CALL_FLUSH_SPACE | (reps ? CALL_REPS(1) : CALL_VARIABLE(1));
+        CHECK(hypercall(control, SCRATCH(1), 0) & 0xffff, INVALID_INPUT, ==);
     } else if (data->scenario == TLFS_INPUT_ZERO_REPS ||
                data->scenario == TLFS_INPUT_START_INDEX) {
         volatile uint64_t *list = (void *)(uintptr_t)(SCRATCH(1) + 24);
@@ -949,6 +952,7 @@ test_result_t tlfs_run_state(enum tlfs_state_case scenario)
     case TLFS_INPUT_ZERO_REPS:
     case TLFS_INPUT_START_INDEX:
     case TLFS_INPUT_RESUME:
+    case TLFS_INPUT_VARIABLE_HEADER:
         setup.privileges = TLFS_HV_ACCESS_HYPERCALL;
         setup.hypercalls = TLFS_CALL_FLUSH;
         break;
