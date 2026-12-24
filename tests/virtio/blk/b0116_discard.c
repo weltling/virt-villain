@@ -28,6 +28,7 @@ static test_result_t test_blk_discard(struct virtio_dev *dev,
     return vv_submit_and_wait(dev, vr, 0);
 }
 
-REGISTER_TEST(B0116, VIRTIO_PCI_DEVICE_BLK, test_blk_discard,
+REGISTER_TEST_REQUIRES(B0116, VIRTIO_PCI_DEVICE_BLK, test_blk_discard,
               "Discard (unmap) sector range",
-              VIRTIO_SPEC_V1_2, "5.2.6.2");
+              VIRTIO_SPEC_V1_2, "5.2.6.2",
+              1ULL << VIRTIO_BLK_F_DISCARD, 0);
