@@ -794,6 +794,13 @@ static void guest_state(uint32_t vp)
     } else if (data->scenario == TLFS_IPI_VECTOR) {
         ENABLE_HYPERCALLS();
         CHECK(hypercall(CALL_CLUSTER_IPI | CALL_FAST, 0x0f, 1) & 0xffff, INVALID_PARAMETER, ==);
+    } else if (data->scenario == TLFS_IPI_RESERVED) {
+        volatile uint64_t *input = (void *)(uintptr_t)SCRATCH(1);
+        ENABLE_HYPERCALLS();
+        /* Byte 5 is reserved and follows the vector and the target VTL. */
+        input[0] = TLFS_STATE_VECTOR | UINT64_C(1) << 40;
+        input[1] = 1;
+        CHECK(hypercall(CALL_CLUSTER_IPI, SCRATCH(1), 0) & 0xffff, INVALID_PARAMETER, ==);
     } else {
         goto done;
     }
@@ -1056,6 +1063,7 @@ test_result_t tlfs_run_state(enum tlfs_state_case scenario)
         setup.lapic = true;
         break;
     case TLFS_IPI_VECTOR:
+    case TLFS_IPI_RESERVED:
         setup.privileges = TLFS_HV_ACCESS_HYPERCALL;
         setup.hypercalls = TLFS_CALL_CLUSTER_IPI;
         setup.lapic = true;
