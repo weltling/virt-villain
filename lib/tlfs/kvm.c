@@ -310,6 +310,11 @@ test_result_t tlfs_execute_state(const struct tlfs_state_setup *setup)
     void *memory = MAP_FAILED;
     test_result_t result = TEST_INFRA;
     bool synic = setup->privileges & TLFS_ACCESS_SYNIC;
+    if (setup->call_privileges & (TLFS_ACCESS_POST_MESSAGES | TLFS_ACCESS_SIGNAL_EVENTS)) {
+        puts("tlfs-skip KVM hands HvPostMessage and HvSignalEvent for unknown connections "
+             "to the VMM");
+        return TEST_SKIP;
+    }
     fd = open(KVM_DEVICE, O_RDWR | O_CLOEXEC);
     if (fd < 0) {
         perror(KVM_DEVICE);
