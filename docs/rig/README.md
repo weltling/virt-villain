@@ -57,6 +57,7 @@ The root entry points put `lib/python` first on the import path. `rig.LIBRARY` i
 | `rig.supervision` | Guest verdict streams, batch deadlines, terminal control and concurrent host actions |
 | `rig.console` | Console following, terminal handling and stream merging |
 | `rig.control` | ch-remote, QMP and OpenVMM console commands for running VMs |
+| `rig.target` | Host architecture and VMM of a run and the requirements of tests on them |
 | `rig.lifecycle` | Checked pause, resume, snapshot completion, save and restore |
 | `rig.execution` | Bounded parallel work submission |
 | `rig.campaign` | Fuzz campaign accounting, input evidence storage and worker slot ownership |
@@ -119,6 +120,13 @@ exists. `rig.appliance.source_catalog(paths, macro, metadata=True,
 definitions=[header])` reads literal registrations with optional
 specification version and section fields. Execution always uses the catalog
 of the compiled executable.
+
+`requirements()` may map test IDs to `rig.target.Needs`, for example
+`Needs(arch=("aarch64",))` or `Needs(vmm=("openvmm", "qemu"))`. Rig detects
+the host architecture and the VMM given with `--vmm` and skips a test that
+does not fit before it starts a VM. The report shows the reason. A fact that
+Rig cannot detect skips nothing, so the guest decides. Use `unsupported_tests`
+for tests that the executable does not contain.
 
 Each call to `build_command` receives `args.workspace`. This directory is
 unique to the test and repetition and is retained with the report.

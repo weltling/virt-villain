@@ -69,6 +69,8 @@ Use `./run machine --list` for all IDs and their specification references. Omitt
 
 BAR tests use driverless functions with an MSI-X table in a memory BAR. The guest writes the Message Data of table entry 0 through `/dev/mem` and reads it back to find where a BAR decodes. This needs no device protocol. A test reports SKIP when the VM offers no such function.
 
+IOAPIC and LEGACY tests need an x86_64 host and PL tests an ARM64 host. On the other architecture the runner reports SKIP without starting a VM.
+
 PV0002 needs a Cloud Hypervisor build with the `pvmemcontrol` feature and reports SKIP otherwise.
 
 PCIE0064 reports [`WONTFIX`](../test-results.md) for a PCI segment that decodes bus 0 only and has a 1 MiB aligned ECAM base, as on Cloud Hypervisor.
