@@ -48,6 +48,7 @@
 #define CALL_FLUSH_LIST_EX UINT64_C(0x0014)
 #define CALL_CLUSTER_IPI_EX UINT64_C(0x0015)
 #define CALL_POST_MESSAGE UINT64_C(0x005c)
+#define CALL_SIGNAL_EVENT UINT64_C(0x005d)
 #define CALL_FAST (UINT64_C(1) << 16)
 #define CALL_VARIABLE(size) ((uint64_t)(size) << 17)
 #define CALL_REPS(count) ((uint64_t)(count) << 32)
@@ -853,6 +854,10 @@ static void guest_state(uint32_t vp)
         input[2] = 1;
         input[3] = 8;
         CHECK(hypercall(CALL_POST_MESSAGE, SCRATCH(1), 0) & 0xffff, INVALID_CONNECTION, ==);
+    } else if (data->scenario == TLFS_SIGNAL_EVENT) {
+        ENABLE_HYPERCALLS();
+        CHECK(hypercall(CALL_SIGNAL_EVENT | CALL_FAST, UNKNOWN_CONNECTION, 0) & 0xffff,
+              INVALID_CONNECTION, ==);
     } else {
         goto done;
     }
@@ -1139,6 +1144,10 @@ test_result_t tlfs_run_state(enum tlfs_state_case scenario)
     case TLFS_POST_MESSAGE:
         setup.privileges = TLFS_HV_ACCESS_HYPERCALL;
         setup.call_privileges = TLFS_ACCESS_POST_MESSAGES;
+        break;
+    case TLFS_SIGNAL_EVENT:
+        setup.privileges = TLFS_HV_ACCESS_HYPERCALL;
+        setup.call_privileges = TLFS_ACCESS_SIGNAL_EVENTS;
         break;
     case TLFS_CLOCK_PROGRESS:
     case TLFS_CLOCK_READ_ONLY:
