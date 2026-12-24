@@ -998,6 +998,11 @@ test_result_t tlfs_run_state(enum tlfs_state_case scenario)
         setup.privileges = TLFS_HV_ACCESS_HYPERCALL;
         setup.features = TLFS_FEATURE_HYPERCALL_LOCK;
         break;
+    case TLFS_HYPERCALL_REAL_MODE:
+        setup.mode = TLFS_STATE_REAL;
+        setup.privileges = TLFS_HV_ACCESS_HYPERCALL;
+        setup.hypercalls = TLFS_CALL_SPIN_WAIT;
+        break;
     case TLFS_HYPERCALL_USER:
         setup.user = true;
         __attribute__((fallthrough));
