@@ -41,9 +41,11 @@
 #define NEVER_NOTIFY UINT32_C(0xffffffff)
 #define CALL_FLUSH_SPACE UINT64_C(0x0002)
 #define CALL_FLUSH_LIST UINT64_C(0x0003)
+#define CALL_UNASSIGNED UINT64_C(0x0005)
 #define CALL_SPIN_WAIT UINT64_C(0x0008)
 #define CALL_FAST (UINT64_C(1) << 16)
 #define CALL_REPS(count) ((uint64_t)(count) << 32)
+#define INVALID_CODE 2
 #define INVALID_INPUT 3
 #define APIC_BASE UINT32_C(0xfee00000)
 #define APIC_TPR UINT32_C(0x80)
@@ -685,6 +687,9 @@ static void guest_state(uint32_t vp)
               INVALID_INPUT, ==);
         CHECK(hypercall(CALL_FLUSH_SPACE | UINT64_C(1) << 45, SCRATCH(1), 0) & 0xffff,
               INVALID_INPUT, ==);
+    } else if (data->scenario == TLFS_INPUT_CODE) {
+        ENABLE_HYPERCALLS();
+        CHECK(hypercall(CALL_UNASSIGNED, SCRATCH(1), 0) & 0xffff, INVALID_CODE, ==);
     } else {
         goto done;
     }
@@ -905,6 +910,7 @@ test_result_t tlfs_run_state(enum tlfs_state_case scenario)
         setup.vps = 2;
         __attribute__((fallthrough));
     case TLFS_HYPERCALL_LIFECYCLE:
+    case TLFS_INPUT_CODE:
         setup.privileges = TLFS_HV_ACCESS_HYPERCALL;
         break;
     case TLFS_HYPERCALL_LOCK:
