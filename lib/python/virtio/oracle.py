@@ -14,7 +14,7 @@ from rig import results as outcome
 from rig import session
 from rig.diagnostics import security_triage
 from virtio import TAG, output_directory
-from virtio.runner import get_test_list
+from virtio.catalog import read_catalog
 
 _ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_RUNNER = str(output_directory(_ROOT) / "oracle")
@@ -151,7 +151,7 @@ def main(argv=None):
             f"Oracle runner not found or not executable: {runner}\n"
             "Build it with 'make virtio-oracle'.")
 
-    all_tests, test_info, _meta = get_test_list(runner)
+    all_tests, test_info, _meta = read_catalog(runner)
     if args.list:
         cols = reporting.terminal_width(sys.stdout)
         for line in reporting.format_test_list(test_info, cols=cols):

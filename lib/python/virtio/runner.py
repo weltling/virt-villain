@@ -33,6 +33,7 @@ from rig.cli import (
 from rig.console import merge_streams as _merge_streams  # noqa: F401
 from rig.console import restore_terminal as _restore_term, save_terminal as _save_term
 from virtio import TAG, boot as guest_boot
+from virtio.catalog import read_catalog
 from virtio.cli import print_banner
 from rig.diagnostics import security_triage as _security_triage
 from rig.host import enable_sysconfigs
@@ -62,39 +63,7 @@ DISK_FORMATS = images.FORMATS
 
 
 def get_test_list(init_binary=INIT_BINARY):
-    """Get available tests by running target/virtio/init --list-tsv on the host.
-
-    Returns (list of test IDs, dict mapping ID to (desc, ver, section),
-    dict mapping ID to {device_id, flags}).
-    The --list-tsv output is TAB separated:
-        name<TAB>desc<TAB>version<TAB>section[<TAB>device_id<TAB>flags]
-    """
-    result = subprocess.run(
-        [init_binary, "--list-tsv"],
-        capture_output=True, text=True
-    )
-    if result.returncode != 0:
-        sys.exit(f"Failed to list tests: {result.stderr}")
-    tests = []
-    info = {}
-    meta = {}
-    for line in result.stdout.splitlines():
-        if not line:
-            continue
-        fields = line.split("\t")
-        if len(fields) < 4:
-            continue
-        tid, desc, ver, sec = fields[0], fields[1], fields[2], fields[3]
-        tests.append(tid)
-        info[tid] = (desc, ver, sec)
-        if len(fields) >= 6:
-            meta[tid] = {
-                "device_id": int(fields[4], 16),
-                "flags": int(fields[5]),
-                "required_features": int(fields[6], 16) if len(fields) >= 7 else 0,
-                "min_queues": int(fields[7]) if len(fields) >= 8 else 0,
-            }
-    return tests, info, meta
+    return read_catalog(init_binary)
 
 
 _LOG_PATTERNS = (r"cloud-hypervisor:[^\n]*(?:\n|$)", outcome.KERNEL_LOG)
