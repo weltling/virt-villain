@@ -317,22 +317,19 @@ Pipe to a file or through `| cat` to suppress colors.
 
 ```bash
 ./run virtio -m ./cloud-hypervisor -k /path/to/vmlinux            # custom kernel
-./run virtio -m ./cloud-hypervisor --init /build/init --initramfs /build/initramfs.cpio.gz
+./run virtio -m ./cloud-hypervisor --runner /build/init --initramfs /build/initramfs.cpio.gz
 ./run virtio -m ./cloud-hypervisor -d qcow2                       # use qcow2 backing
 ./run virtio -m ./qemu-system-x86_64 --transport mmio             # MMIO transport
 ./run virtio -m ./qemu-system-x86_64                              # QEMU backend
 ./run virtio -m ./openvmm                                         # OpenVMM backend (Linux direct boot, native PCIe)
 ./run virtio -m ./cloud-hypervisor -v T01                         # verbose, full test output
-./run virtio -m ./cloud-hypervisor -c T01                         # forward guest console to stdout
+./run virtio -m ./cloud-hypervisor -c T01                         # stream the guest console
 ./run virtio -m ./cloud-hypervisor --retries 4 T01               # retry a failure up to 4 times, list it retried if it recovers
 ```
 
-Use `--init` to select a host executable for test discovery and the
-banner and `--initramfs` to select the matching guest archive. Defaults
-remain `target/virtio/init` and `target/virtio/initramfs.cpio.gz`. These options do
-not change source lookup for sidecars or shared helpers. Python callers
-can use `get_test_list(init_binary=...)` and pass
-`opts={"initramfs": ...}` to `run_test`.
+Use `--runner` or its `--init` alias to select a host executable for test discovery and the banner. Use `--initramfs` to select the matching guest archive. Defaults remain `target/virtio/init` and `target/virtio/initramfs.cpio.gz`. These options do not change source lookup for sidecars or shared helpers. Python callers can use `get_test_list(init_binary=...)` and pass `opts={"initramfs": ...}` to `run_test`.
+
+When a JSON or JUnit report goes to stdout, progress and live guest console output go to stderr.
 
 With `--skip-unsupported`, capability probe results are reused
 automatically when the inputs and VM options are unchanged.
