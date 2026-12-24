@@ -41,6 +41,9 @@
 /* Expected magic value "virt" in little-endian */
 #define VIRTIO_MMIO_MAGIC  0x74726976
 
+/* Virtio device type identifiers (spec 5). */
+#define VIRTIO_MMIO_DEVICE_BLOCK 2
+
 /* MMIO region size per device */
 #define VIRTIO_MMIO_REGION_SIZE  0x200
 

@@ -87,6 +87,17 @@ static void test_mmio_wrappers(void)
     CHECK(!virtio_pci_feature_offered(&pci, 1) &&
           cfg.device_feature_select == 0,
           "PCI feature accessor selects the low word and masks the bit");
+    unsigned __int128 offered =
+        ((unsigned __int128)1 << 63) | ((unsigned __int128)1 << 65);
+    unsigned __int128 required =
+        ((unsigned __int128)1 << 63) | ((unsigned __int128)1 << 65);
+    CHECK(virtio_pci_feature_mask_satisfied(offered, required),
+          "PCI feature mask accepts offered low and high bits");
+    CHECK(!virtio_pci_feature_mask_satisfied(
+              offered, required | ((unsigned __int128)1 << 127)),
+          "PCI feature mask rejects an unavailable required bit");
+    CHECK(virtio_pci_feature_mask_satisfied(offered, 0),
+          "PCI feature mask accepts an empty requirement");
 }
 
 /* --- Struct size / layout checks --- */

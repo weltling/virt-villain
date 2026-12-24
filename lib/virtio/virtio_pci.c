@@ -219,11 +219,11 @@ int virtio_pci_init_features(struct virtio_dev *dev, unsigned __int128 wanted)
 
     /*
      * Negotiate the requested feature bits, restricted to what the
-     * device actually offers. A test that needs a feature the device
-     * does not offer will observe its absence and skip. All four
-     * 32-bit feature words are read and written so features at bit 64
-     * and above (for example RSS_CONTEXT and the tunnel offloads) can
-     * be negotiated too.
+     * device actually offers. The shared test dispatcher checks
+     * required features before calling this helper. Direct callers
+     * remain responsible for handling unavailable optional features.
+     * All four 32-bit feature words are read and written so features
+     * at bit 64 and above can be negotiated too.
      */
     unsigned __int128 offered = 0;
     for (unsigned w = 0; w < 4; w++) {

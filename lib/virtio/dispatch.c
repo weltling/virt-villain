@@ -91,6 +91,12 @@ static test_result_t dispatch_split(struct test_entry *t)
         return TEST_SKIP;
     }
 
+    if (!virtio_pci_feature_mask_satisfied(
+            virtio_pci_offered_features(&dev), t->required_features)) {
+        printf("[SKIP] %s (required device features unavailable)\n", t->name);
+        return TEST_SKIP;
+    }
+
     if (virtio_pci_init_features(&dev, t->required_features) < 0) {
         printf("[FAIL] %s (device init failed)\n", t->name);
         return TEST_FAIL;
@@ -149,6 +155,12 @@ static test_result_t dispatch_packed(struct test_entry *t)
         return TEST_SKIP;
     }
 
+    if (!virtio_pci_feature_mask_satisfied(
+            virtio_pci_offered_features(&dev), t->required_features)) {
+        printf("[SKIP] %s (required device features unavailable)\n", t->name);
+        return TEST_SKIP;
+    }
+
     int init_result = virtio_pci_init_packed_features(&dev, (uint64_t)t->required_features);
     if (init_result == -ENOTSUP) {
         printf("[SKIP] %s (packed queues not supported)\n", t->name);
@@ -193,28 +205,27 @@ static test_result_t dispatch_packed(struct test_entry *t)
 static test_result_t dispatch_mmio(struct test_entry *t)
 {
     struct virtio_mmio_dev dev;
-    test_mmio_fn fn = (test_mmio_fn)t->fn;
+    test_mmio_fn fn = (t->flags & TEST_FLAG_MMIO)
+                      ? (test_mmio_fn)t->fn : NULL;
     uint32_t device_id = 0;
-    if (!(t->flags & TEST_FLAG_MMIO)) {
-        extern const struct mmio_test_variant __start_mmio_variants[]
-            __attribute__((weak));
-        extern const struct mmio_test_variant __stop_mmio_variants[]
-            __attribute__((weak));
-        fn = NULL;
-        if (__start_mmio_variants && __stop_mmio_variants) {
-            for (const struct mmio_test_variant *v = __start_mmio_variants;
-                 v < __stop_mmio_variants; v++) {
-                if (strcmp(t->name, v->name) == 0) {
-                    fn = v->fn;
-                    device_id = v->device_id;
-                    break;
-                }
-            }
+    extern const struct mmio_test_variant __start_mmio_variants[]
+        __attribute__((weak));
+    extern const struct mmio_test_variant __stop_mmio_variants[]
+        __attribute__((weak));
+    if (__start_mmio_variants && __stop_mmio_variants) {
+        for (const struct mmio_test_variant *v = __start_mmio_variants;
+             v < __stop_mmio_variants; v++) {
+            if (strcmp(t->name, v->name) != 0)
+                continue;
+            if (!(t->flags & TEST_FLAG_MMIO))
+                fn = v->fn;
+            device_id = v->device_id;
+            break;
         }
-        if (!fn) {
-            printf("[SKIP] %s (no MMIO implementation)\n", t->name);
-            return TEST_SKIP;
-        }
+    }
+    if (!fn) {
+        printf("[SKIP] %s (no MMIO implementation)\n", t->name);
+        return TEST_SKIP;
     }
 
     if (virtio_mmio_find_type(&dev, device_id) < 0) {

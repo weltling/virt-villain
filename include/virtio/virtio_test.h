@@ -171,6 +171,10 @@ struct test_entry {
         (void *)(func), TEST_FLAG_MMIO, 0, 0, 0, {0} \
     }
 
+#define REGISTER_TEST_MMIO_DEVICE(tname, dev_id, func, description, specver, sect) \
+    REGISTER_TEST_MMIO(tname, func, description, specver, sect); \
+    REGISTER_MMIO_VARIANT(tname, dev_id, func)
+
 /*
  * Same as REGISTER_TEST but marks the test as expected to fail. Use
  * for tests that document a known VMM bug; remove the _XFAIL suffix

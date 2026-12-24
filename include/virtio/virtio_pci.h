@@ -158,6 +158,27 @@ static inline int virtio_pci_feature_offered(struct virtio_dev *dev,
     return (rig_mmio_read32(&cfg->device_feature) >> (bit & 31)) & 1u;
 }
 
+static inline unsigned __int128 virtio_pci_offered_features(
+    struct virtio_dev *dev)
+{
+    volatile struct virtio_pci_common_cfg *cfg = dev->common;
+    unsigned __int128 offered = 0;
+
+    for (unsigned word = 0; word < 4; word++) {
+        rig_mmio_write32(&cfg->device_feature_select, word);
+        __sync_synchronize();
+        offered |= (unsigned __int128)rig_mmio_read32(&cfg->device_feature)
+                   << (word * 32);
+    }
+    return offered;
+}
+
+static inline int virtio_pci_feature_mask_satisfied(unsigned __int128 offered,
+                                                     unsigned __int128 required)
+{
+    return (offered & required) == required;
+}
+
 /*
  * Base feature word for normal setup. Negative tests can write raw
  * feature words instead when deliberately omitting these features.
