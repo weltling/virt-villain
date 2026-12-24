@@ -1,11 +1,9 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 /*
- * T0085: Split virtqueue with VIRTIO_F_IN_ORDER (spec 2.7.21)
+ * T0085: Split virtqueue with VIRTIO_F_IN_ORDER (spec 2.7.9)
  *
- * Submit multiple requests and verify the device uses them in order
- * when VIRTIO_F_IN_ORDER would be negotiated. Since we negotiate
- * zero features, this tests the baseline: submit sequential
- * descriptors and verify used ring entries come back ordered.
+ * Submit multiple requests and verify their completion batches remain
+ * ordered with VIRTIO_F_IN_ORDER negotiated.
  */
 #include "virtio/virtio_test.h"
 
@@ -46,32 +44,43 @@ static test_result_t test_in_order_split(struct virtio_dev *dev,
     virtio_pci_kick(dev, vr->queue);
 
     int elapsed = 0;
-    while (elapsed < VV_TIMEOUT_MS * 1000) {
-        usleep(10000);
+    uint16_t completed = 0;
+    uint16_t used_slot = before;
+    while (completed < 4 && elapsed < VV_TIMEOUT_MS * 1000) {
         __sync_synchronize();
-        if (vr->used->idx - before >= 4)
+        uint16_t used_idx = vr->used->idx;
+        while (used_slot != used_idx) {
+            uint32_t used_id = vr->used->ring[used_slot % vr->size].id;
+            if (used_id % 3 != 0 || used_id >= 12)
+                TFAIL("used ring returned unexpected descriptor %u", used_id);
+            uint16_t request = (uint16_t)(used_id / 3);
+            if (request < completed)
+                TFAIL("request %u completed after request %u",
+                      request, completed - 1);
+            completed = request + 1;
+            used_slot++;
+        }
+        if (completed == 4)
             break;
+        usleep(10000);
         elapsed += 10000;
     }
 
-    if (vr->used->idx - before < 4) {
+    if (completed < 4) {
         uint8_t status = dev->common->device_status;
         if (status == 0)
             TWEDGED("status == 0");
-        TREJECT("vr->used->idx - before < 4");
+        TREJECT("last request did not complete");
     }
 
-    /* Verify ordering: used ring entries should reference heads 0,3,6,9 */
-    for (int i = 0; i < 4; i++) {
-        uint32_t used_id = vr->used->ring[(before + i) % vr->size].id;
-        uint32_t expected = (uint32_t)(i * 3);
-        if (used_id != expected)
-            return TEST_PASS; /* out of order is valid without IN_ORDER */
-    }
+    for (int i = 0; i < 4; i++)
+        if (*sts[i] != VIRTIO_BLK_S_OK)
+            TFAIL("request %d returned status %u", i, *sts[i]);
 
     return TEST_PASS;
 }
 
-REGISTER_TEST(T0085, VIRTIO_PCI_DEVICE_BLK, test_in_order_split,
+REGISTER_TEST_REQUIRES(T0085, VIRTIO_PCI_DEVICE_BLK, test_in_order_split,
               "Sequential requests verify in-order used ring completion",
-              VIRTIO_SPEC_V1_2, "2.7.21");
+              VIRTIO_SPEC_V1_2, "2.7.9",
+              1ULL << VIRTIO_F_IN_ORDER, 0);
