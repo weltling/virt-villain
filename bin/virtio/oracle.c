@@ -12,7 +12,7 @@
 #include "oracle_internal.h"
 
 #include "rig/util.h"
-#include "virtio/virtio_dispatch.h"
+#include "virtio/dispatch.h"
 #include "virtio/virtio_pci.h"
 #include "virtio/virtio_test.h"
 

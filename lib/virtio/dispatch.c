@@ -4,7 +4,7 @@
  * both the guest init binary (bin/virtio/init.c) and the userspace oracle
  * runner (bin/virtio/oracle.c).
  */
-#include "virtio/virtio_dispatch.h"
+#include "virtio/dispatch.h"
 #include "rig/catalog.h"
 #include "virtio/virtio_mmio.h"
 #include "virtio/virtio_pci.h"

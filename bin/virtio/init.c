@@ -17,7 +17,7 @@
 #include "virtio/vring.h"
 #include "virtio/vring_packed.h"
 #include "virtio/virtio_test.h"
-#include "virtio/virtio_dispatch.h"
+#include "virtio/dispatch.h"
 #include "rig/cmdline.h"
 #include "rig/guest.h"
 
