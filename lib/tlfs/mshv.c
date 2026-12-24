@@ -86,8 +86,8 @@ test_result_t tlfs_probe(enum tlfs_instruction instruction, struct tlfs_register
     return unmap == TEST_PASS && cleanup == TEST_PASS ? result : TEST_INFRA;
 }
 
-static test_result_t run_state_vp(int vp, unsigned index, bool start_ap, void *memory,
-                                  const struct tlfs_state_entry *entry)
+static test_result_t start_state_vp(int vp, unsigned index, bool start_ap,
+                                    const struct tlfs_state_entry *entry)
 {
     const uint16_t code = entry->long_mode ? 0xa09b : 0xc09b;
     const struct hv_register_assoc initial[] = {
@@ -120,6 +120,13 @@ static test_result_t run_state_vp(int vp, unsigned index, bool start_ap, void *m
         if (mshv_set_registers(vp, index, &runnable, 1) != TEST_PASS)
             return TEST_INFRA;
     }
+    return TEST_PASS;
+}
+
+static test_result_t run_state_vp(void *context, unsigned index, unsigned *port, uint8_t *value)
+{
+    const int *vps = context;
+    int vp = vps[index];
     struct mshv_run_vp run = {0};
     if (mshv_expect_ioctl(vp, MSHV_RUN_VP, &run, "run TLFS state VP", 0) != TEST_PASS)
         return TEST_INFRA;
@@ -134,7 +141,18 @@ static test_result_t run_state_vp(int vp, unsigned index, bool start_ap, void *m
     memcpy(&io, message.payload, sizeof(io));
     if (io.header.intercept_access_type != HV_INTERCEPT_ACCESS_WRITE || (io.access_info & 0x1f) != 1)
         TFAIL("unexpected TLFS state I/O intercept: port=0x%x", io.port_number);
-    return tlfs_finish_state(memory, index, io.port_number, (uint8_t)io.rax);
+    if (io.port_number == TLFS_STATE_YIELD_PORT) {
+        /* Complete the OUT so that the VP continues after it. */
+        const struct hv_register_assoc rip = {
+            .name = MSHV_RIP,
+            .value.reg64 = io.header.rip + (io.header.instruction_length_cr8 & 0xf),
+        };
+        if (mshv_set_registers(vp, index, &rip, 1) != TEST_PASS)
+            return TEST_INFRA;
+    }
+    *port = io.port_number;
+    *value = (uint8_t)io.rax;
+    return TEST_PASS;
 }
 
 static uint64_t synthetic_features(const struct tlfs_state_setup *setup)
@@ -167,7 +185,7 @@ static uint64_t synthetic_features(const struct tlfs_state_setup *setup)
 test_result_t tlfs_execute_state(const struct tlfs_state_setup *setup)
 {
     struct mshv_fixture fixture;
-    int sibling = -1;
+    int vps[TLFS_STATE_VPS] = {-1, -1};
     void *memory = MAP_FAILED;
     int mapped = 0;
     test_result_t result = TEST_INFRA;
@@ -176,10 +194,11 @@ test_result_t tlfs_execute_state(const struct tlfs_state_setup *setup)
                      1U << MSHV_PT_BIT_LAPIC : MSHV_PARTITION_FLAGS_NONE;
     if (mshv_create_configured(&fixture, flags, synthetic_features(setup)) != TEST_PASS)
         goto out;
+    vps[0] = fixture.vp;
     if (setup->vps == 2) {
         struct mshv_create_vp vp = {.vp_index = 1};
-        sibling = ioctl(fixture.partition, MSHV_CREATE_VP, &vp);
-        if (mshv_check_fd(sibling, "create state VP1") != TEST_PASS)
+        vps[1] = ioctl(fixture.partition, MSHV_CREATE_VP, &vp);
+        if (mshv_check_fd(vps[1], "create state VP1") != TEST_PASS)
             goto out;
     }
     memory = mmap(NULL, TLFS_STATE_SIZE, PROT_READ | PROT_WRITE,
@@ -200,7 +219,7 @@ test_result_t tlfs_execute_state(const struct tlfs_state_setup *setup)
                           "map TLFS state guest RAM", 0) != TEST_PASS)
         goto out;
     mapped = 1;
-    for (unsigned port = TLFS_EXIT_PORT; port <= TLFS_STATE_FAULT_PORT; ++port) {
+    for (unsigned port = TLFS_EXIT_PORT; port <= TLFS_STATE_YIELD_PORT; ++port) {
         struct mshv_install_intercept intercept = {
             .access_type_mask = HV_INTERCEPT_ACCESS_MASK_READ | HV_INTERCEPT_ACCESS_MASK_WRITE,
             .intercept_type = HV_INTERCEPT_TYPE_X64_IO_PORT,
@@ -210,14 +229,12 @@ test_result_t tlfs_execute_state(const struct tlfs_state_setup *setup)
                               "install TLFS state I/O intercept", 0) != TEST_PASS)
             goto out;
     }
-    for (unsigned i = 0; i < setup->vps; ++i) {
-        result = run_state_vp(i == 0 ? fixture.vp : sibling, i, i != 0 && flags != 0, memory,
-                              &entry[i]);
-        if (result != TEST_PASS)
-            break;
-    }
+    for (unsigned i = 0; i < setup->vps; ++i)
+        if (start_state_vp(vps[i], i, i != 0 && flags != 0, &entry[i]) != TEST_PASS)
+            goto out;
+    result = tlfs_schedule_state(memory, setup->vps, run_state_vp, vps);
 out:
-    if (mshv_close(&sibling, "cleanup state VP1") != TEST_PASS)
+    if (mshv_close(&vps[1], "cleanup state VP1") != TEST_PASS)
         result = TEST_INFRA;
     if (mapped) {
         region.flags = 1U << MSHV_SET_MEM_BIT_UNMAP;

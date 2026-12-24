@@ -6,11 +6,23 @@
 #include "../../lib/tlfs/state.c"
 
 static void *memory;
+static unsigned order[8], runs;
 
 test_result_t tlfs_execute_state(const struct tlfs_state_setup *setup)
 {
     struct tlfs_state_entry entry[TLFS_STATE_VPS];
     return tlfs_prepare_state(memory, setup, entry);
+}
+
+/* VP0 yields once and then completes. VP1 completes at once. */
+static test_result_t run(void *context, unsigned vp, unsigned *port, uint8_t *value)
+{
+    (void)context;
+    order[runs++] = vp;
+    vp_state(memory, vp)->status = COMPLETE;
+    *port = vp == 0 && runs == 1 ? TLFS_STATE_YIELD_PORT : TLFS_EXIT_PORT;
+    *value = 0;
+    return TEST_PASS;
 }
 
 int main(void)
@@ -23,17 +35,19 @@ int main(void)
         assert(test->fn(NULL) == TEST_PASS);
     assert(cases);
 
-    struct tlfs_state_data *data = (void *)((uint8_t *)memory + TLFS_STATE_DATA - TLFS_STATE_BASE);
-    struct tlfs_state *state = &data->vp[0];
+    assert(tlfs_schedule_state(memory, 2, run, NULL) == TEST_PASS);
+    assert(runs == 3 && order[0] == 0 && order[1] == 1 && order[2] == 0);
+
+    struct tlfs_state *state = vp_state(memory, 0);
     state->status = GP_EXPECTED;
-    assert(tlfs_finish_state(memory, 0, TLFS_STATE_GP_PORT, 0) == TEST_PASS);
-    assert(tlfs_finish_state(memory, 0, TLFS_STATE_FAULT_PORT, 14) == TEST_FAIL);
+    assert(finish_state(memory, 0, TLFS_STATE_GP_PORT, 0) == TEST_PASS);
+    assert(finish_state(memory, 0, TLFS_STATE_FAULT_PORT, 14) == TEST_FAIL);
     state->status = GP_MISSING;
-    assert(tlfs_finish_state(memory, 0, TLFS_EXIT_PORT, 0) == TEST_FAIL);
+    assert(finish_state(memory, 0, TLFS_EXIT_PORT, 0) == TEST_FAIL);
     state->status = NOT_RECOMMENDED;
-    assert(tlfs_finish_state(memory, 0, TLFS_EXIT_PORT, 0) == TEST_SKIP);
+    assert(finish_state(memory, 0, TLFS_EXIT_PORT, 0) == TEST_SKIP);
     state->status = 0;
-    assert(tlfs_finish_state(memory, 0, TLFS_EXIT_PORT, 0) == TEST_INFRA);
+    assert(finish_state(memory, 0, TLFS_EXIT_PORT, 0) == TEST_INFRA);
     free(memory);
     return 0;
 }

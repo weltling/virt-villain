@@ -238,8 +238,12 @@ test_result_t tlfs_kvm_probe_vp_index(int advertise, int *guest_gp, struct tlfs_
     return probe(TLFS_RDMSR, regs, features, guest_gp);
 }
 
-static test_result_t run_state_vp(int vcpu, unsigned vp, void *memory, int run_size, bool synic,
-                                  const struct tlfs_state_entry *entry)
+struct state_vcpus {
+    int fd[TLFS_STATE_VPS];
+    struct kvm_run *run[TLFS_STATE_VPS];
+};
+
+static test_result_t start_state_vp(int vcpu, bool synic, const struct tlfs_state_entry *entry)
 {
     struct kvm_sregs sregs;
     if (KVM_CALL(vcpu, KVM_GET_SREGS, &sregs) < 0)
@@ -268,44 +272,40 @@ static test_result_t run_state_vp(int vcpu, unsigned vp, void *memory, int run_s
         if (KVM_CALL(vcpu, KVM_ENABLE_CAP, &cap) < 0)
             return TEST_INFRA;
     }
-    struct kvm_run *run = mmap(NULL, run_size, PROT_READ | PROT_WRITE, MAP_SHARED, vcpu, 0);
-    if (run == MAP_FAILED) {
-        perror("mmap KVM state vCPU");
-        return TEST_INFRA;
-    }
-    test_result_t result = TEST_INFRA;
+    return TEST_PASS;
+}
+
+static test_result_t run_state_vp(void *context, unsigned vp, unsigned *port, uint8_t *value)
+{
+    struct state_vcpus *vcpus = context;
+    struct kvm_run *run = vcpus->run[vp];
     for (unsigned i = 0; i < 32; ++i) {
-        if (KVM_CALL(vcpu, KVM_RUN, 0) < 0)
-            goto out;
+        if (KVM_CALL(vcpus->fd[vp], KVM_RUN, 0) < 0)
+            return TEST_INFRA;
         if (run->exit_reason == KVM_EXIT_HYPERV && run->hyperv.type == KVM_EXIT_HYPERV_SYNIC)
             continue;
         if (run->exit_reason == KVM_EXIT_IO && run->io.direction == KVM_EXIT_IO_OUT &&
             run->io.size == 1 && run->io.count == 1) {
-            uint8_t value = *((uint8_t *)run + run->io.data_offset);
-            result = tlfs_finish_state(memory, vp, run->io.port, value);
-            goto out;
+            *port = run->io.port;
+            *value = *((uint8_t *)run + run->io.data_offset);
+            return TEST_PASS;
         }
         printf("tlfs-fail missing state completion: KVM exit=%u\n", run->exit_reason);
-        result = TEST_FAIL;
-        goto out;
+        return TEST_FAIL;
     }
     puts("tlfs-infra too many KVM SynIC exits");
-out:
-    if (munmap(run, run_size) != 0) {
-        perror("munmap KVM state vCPU");
-        return TEST_INFRA;
-    }
-    return result;
+    return TEST_INFRA;
 }
 
 test_result_t tlfs_execute_state(const struct tlfs_state_setup *setup)
 {
-    int fd = open(KVM_DEVICE, O_RDWR | O_CLOEXEC);
-    int vm = -1, vcpu[2] = {-1, -1};
+    struct state_vcpus vcpus = {.fd = {-1, -1}, .run = {MAP_FAILED, MAP_FAILED}};
+    int fd, vm = -1, run_size = 0;
     void *memory = MAP_FAILED;
     test_result_t result = TEST_INFRA;
     bool synic = setup->privileges & TLFS_ACCESS_SYNIC;
     bool lapic = setup->privileges & (TLFS_ACCESS_SYNIC | TLFS_ACCESS_APIC);
+    fd = open(KVM_DEVICE, O_RDWR | O_CLOEXEC);
     if (fd < 0) {
         perror(KVM_DEVICE);
         return TEST_INFRA;
@@ -344,34 +344,42 @@ test_result_t tlfs_execute_state(const struct tlfs_state_setup *setup)
     };
     if (KVM_CALL(vm, KVM_SET_USER_MEMORY_REGION, &slot) < 0)
         goto out;
-    int run_size = KVM_CALL(fd, KVM_GET_VCPU_MMAP_SIZE, 0);
+    run_size = KVM_CALL(fd, KVM_GET_VCPU_MMAP_SIZE, 0);
     if (run_size < (int)sizeof(struct kvm_run)) {
         fprintf(stderr, "Invalid KVM vCPU mapping size: %d\n", run_size);
         goto out;
     }
     for (unsigned i = 0; i < setup->vps; ++i) {
-        vcpu[i] = KVM_CALL(vm, KVM_CREATE_VCPU, i);
-        if (vcpu[i] < 0)
+        vcpus.fd[i] = KVM_CALL(vm, KVM_CREATE_VCPU, i);
+        if (vcpus.fd[i] < 0)
             goto out;
-        result = configure_cpuid(fd, vcpu[i], setup->privileges, setup->features, true);
+        result = configure_cpuid(fd, vcpus.fd[i], setup->privileges, setup->features, true);
         if (result != TEST_PASS)
             goto out;
         result = TEST_INFRA;
         if (i && lapic) {
             struct kvm_mp_state mp = {.mp_state = KVM_MP_STATE_RUNNABLE};
-            if (KVM_CALL(vcpu[i], KVM_SET_MP_STATE, &mp) < 0)
+            if (KVM_CALL(vcpus.fd[i], KVM_SET_MP_STATE, &mp) < 0)
                 goto out;
         }
+        if (start_state_vp(vcpus.fd[i], synic, &entry[i]) != TEST_PASS)
+            goto out;
+        vcpus.run[i] = mmap(NULL, run_size, PROT_READ | PROT_WRITE, MAP_SHARED, vcpus.fd[i], 0);
+        if (vcpus.run[i] == MAP_FAILED) {
+            perror("mmap KVM state vCPU");
+            goto out;
+        }
     }
-    for (unsigned i = 0; i < setup->vps; ++i) {
-        result = run_state_vp(vcpu[i], i, memory, run_size, synic, &entry[i]);
-        if (result != TEST_PASS)
-            break;
-    }
+    result = tlfs_schedule_state(memory, setup->vps, run_state_vp, &vcpus);
 out:
-    for (unsigned i = 0; i < 2; ++i)
-        if (vcpu[i] >= 0)
-            close(vcpu[i]);
+    for (unsigned i = 0; i < TLFS_STATE_VPS; ++i) {
+        if (vcpus.run[i] != MAP_FAILED && munmap(vcpus.run[i], run_size) != 0) {
+            perror("munmap KVM state vCPU");
+            result = TEST_INFRA;
+        }
+        if (vcpus.fd[i] >= 0)
+            close(vcpus.fd[i]);
+    }
     if (vm >= 0)
         close(vm);
     if (memory != MAP_FAILED && munmap(memory, TLFS_STATE_SIZE) != 0) {

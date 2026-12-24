@@ -126,6 +126,11 @@ static inline __attribute__((always_inline)) uint64_t hypercall(uint64_t control
     return result;
 }
 
+static inline __attribute__((always_inline)) void yield(void)
+{
+    __asm__ volatile ("outb %%al, %0" :: "i"(TLFS_STATE_YIELD_PORT) : "memory");
+}
+
 static inline __attribute__((always_inline)) void wait_interrupt(uint64_t deadline)
 {
     /* Interrupt frames are pushed below RSP. Step over the red zone of the caller. */
@@ -572,6 +577,12 @@ static void gate64(uint64_t *idt, unsigned vector, uint64_t handler)
     idt[2 * vector + 1] = handler >> 32;
 }
 
+static struct tlfs_state *vp_state(void *memory, unsigned vp)
+{
+    struct tlfs_state_data *data = (void *)((uint8_t *)memory + TLFS_STATE_DATA - TLFS_STATE_BASE);
+    return &data->vp[vp];
+}
+
 test_result_t tlfs_prepare_state(void *memory, const struct tlfs_state_setup *setup,
                                  struct tlfs_state_entry entry[TLFS_STATE_VPS])
 {
@@ -660,11 +671,10 @@ test_result_t tlfs_prepare_state(void *memory, const struct tlfs_state_setup *se
     return TEST_PASS;
 }
 
-test_result_t tlfs_finish_state(void *memory, unsigned vp, unsigned port, uint8_t value)
+static test_result_t finish_state(void *memory, unsigned vp, unsigned port, uint8_t value)
 {
     static const char *const registers[] = {"EAX", "EBX", "ECX", "EDX"};
-    struct tlfs_state_data *data = (void *)((uint8_t *)memory + TLFS_STATE_DATA - TLFS_STATE_BASE);
-    struct tlfs_state *state = &data->vp[vp];
+    struct tlfs_state *state = vp_state(memory, vp);
     if (port == TLFS_STATE_GP_PORT && state->status == GP_EXPECTED)
         return TEST_PASS;
     if (port == TLFS_STATE_GP_PORT)
@@ -694,6 +704,32 @@ test_result_t tlfs_finish_state(void *memory, unsigned vp, unsigned port, uint8_
     default:
         TINFRA("TLFS guest exited without a result: status=%u", state->status);
     }
+}
+
+test_result_t tlfs_schedule_state(void *memory, unsigned vps, tlfs_state_run run, void *context)
+{
+    bool done[TLFS_STATE_VPS] = {false};
+    unsigned remaining = vps;
+    for (unsigned round = 0; remaining; ++round) {
+        if (round == 16)
+            TINFRA("TLFS guest VPs did not finish within %u rounds", round);
+        for (unsigned vp = 0; vp < vps; ++vp) {
+            unsigned port = 0;
+            uint8_t value = 0;
+            if (done[vp])
+                continue;
+            test_result_t result = run(context, vp, &port, &value);
+            if (result == TEST_PASS && port == TLFS_STATE_YIELD_PORT)
+                continue;
+            if (result == TEST_PASS)
+                result = finish_state(memory, vp, port, value);
+            if (result != TEST_PASS)
+                return result;
+            done[vp] = true;
+            --remaining;
+        }
+    }
+    return TEST_PASS;
 }
 
 test_result_t tlfs_run_state(enum tlfs_state_case scenario)

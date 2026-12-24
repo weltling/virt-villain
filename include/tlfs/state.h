@@ -38,6 +38,8 @@ enum {
     TLFS_STATE_SIZE = TLFS_STATE_CODE + TLFS_STATE_CODE_SIZE - TLFS_STATE_BASE,
     TLFS_STATE_GP_PORT = TLFS_EXIT_PORT + 1,
     TLFS_STATE_FAULT_PORT = TLFS_EXIT_PORT + 2,
+    /* The VP continues after the OUT once every other unfinished VP has run. */
+    TLFS_STATE_YIELD_PORT = TLFS_EXIT_PORT + 3,
     TLFS_STATE_VECTOR = 0x40,
 };
 
@@ -96,11 +98,16 @@ struct tlfs_state_data {
     struct tlfs_state vp[TLFS_STATE_VPS];
 };
 
+/* Provider hook. Runs VP index vp until its next OUT to a state port. */
+typedef test_result_t (*tlfs_state_run)(void *context, unsigned vp, unsigned *port,
+                                        uint8_t *value);
+
 test_result_t tlfs_run_state(enum tlfs_state_case scenario);
-/* Provider hook. Runs the prepared guest on each VP in index order. */
+/* Provider hook. Prepares the guest, starts the VPs and calls tlfs_schedule_state. */
 test_result_t tlfs_execute_state(const struct tlfs_state_setup *setup);
 test_result_t tlfs_prepare_state(void *memory, const struct tlfs_state_setup *setup,
                                  struct tlfs_state_entry entry[TLFS_STATE_VPS]);
-test_result_t tlfs_finish_state(void *memory, unsigned vp, unsigned port, uint8_t value);
+/* Runs the VPs in index order until each exits. A VP that yields runs again in the next round. */
+test_result_t tlfs_schedule_state(void *memory, unsigned vps, tlfs_state_run run, void *context);
 
 #endif
