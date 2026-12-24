@@ -221,7 +221,8 @@ class CloudHypervisor(VirtioBackend, launch.CloudHypervisor):
         if want("rtc"):
             cmd += ["--rtc"]
         if want("rng"):
-            cmd += ["--rng", "src=/dev/urandom"]
+            cmd += ["--rng", "src=/dev/urandom"
+                    f"{',iommu=virtio' if opts.get('rng_iommu') else ''}"]
         if pmem_path and want("pmem"):
             cmd += ["--pmem", f"file={pmem_path},size=128M,discard_writes=on"]
         if fs_socket and want("fs"):
@@ -358,7 +359,7 @@ class Qemu(VirtioBackend, launch.Qemu):
         if want("balloon"):
             cmd += ["-device",
                     f"virtio-balloon-pci-non-transitional,packed={packed_flag}"]
-        if want("iommu"):
+        if want("iommu") or opts.get("blk_iommu_platform"):
             cmd += ["-device", "virtio-iommu-pci"]
         if want("console"):
             controller = f"virtio-serial-pci-non-transitional,packed={packed_flag}"
@@ -381,7 +382,8 @@ class Qemu(VirtioBackend, launch.Qemu):
             cmd += ["-object", "rng-random,id=rng0,filename=/dev/urandom",
                     "-device",
                     f"virtio-rng-pci-non-transitional,rng=rng0"
-                    f",packed={packed_flag}"]
+                    f",packed={packed_flag}"
+                    f"{',iommu_platform=on' if opts.get('rng_iommu') else ''}"]
         if want("rtc") and self.rtc_model_available:
             cmd += ["-device", f"virtio-rtc-pci,packed={packed_flag}"]
         if want("sound") and not opts.get("vm_snapshot"):

@@ -184,6 +184,28 @@ class LaunchCommandTests(unittest.TestCase):
                                if arg.startswith("virtio-net-pci-non-transitional,"))
                 self.assertEqual("iommu_platform=on" in network.split(","), enabled)
 
+    def test_rng_iommu_is_opt_in(self):
+        for options in ({}, {"rng_iommu": True}):
+            with self.subTest(options=options):
+                enabled = bool(options)
+                command = vmm.Qemu("/vmm").build_cmd(
+                    "/kernel", "/initramfs", "/disk.raw", "console=ttyS0", options)
+                rng = next(arg for arg in command
+                           if arg.startswith("virtio-rng-pci-non-transitional,"))
+                self.assertEqual("iommu_platform=on" in rng.split(","), enabled)
+                command = vmm.CloudHypervisor("/vmm").build_cmd(
+                    "/kernel", "/initramfs", "/disk.raw", "console=ttyS0", options)
+                rng = command[command.index("--rng") + 1]
+                self.assertEqual("iommu=virtio" in rng.split(","), enabled)
+
+    def test_qemu_block_behind_the_iommu_keeps_the_iommu_when_focused(self):
+        for options, expected in (({}, False), ({"blk_iommu_platform": True}, True)):
+            with self.subTest(options=options):
+                command = vmm.Qemu("/vmm").build_cmd(
+                    "/kernel", "/initramfs", "/disk.raw", "console=ttyS0",
+                    {"fuzz_device": "blk", **options})
+                self.assertEqual("virtio-iommu-pci" in command, expected)
+
     def test_qemu_launch_adapters_preserve_explicit_aarch64_platform_options(self):
         config = vmm.LaunchConfig(
             cpus=2, memory="256M", kernel=Path("/kernel"), initramfs=Path("/initramfs"))
