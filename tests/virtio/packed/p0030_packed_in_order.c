@@ -1,118 +1,87 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 /*
- * P0030: Packed virtqueue with sequential IN_ORDER submission (spec 2.8.12)
+ * P0030: Packed virtqueue with sequential IN_ORDER submission (spec 2.8.8)
  *
- * Submit multiple descriptors sequentially in packed mode and verify
- * the device marks them used in descriptor-ring order.
+ * Submit multiple block requests sequentially in packed mode and verify
+ * their completion batches remain ordered.
  */
 #include "virtio/virtio_test.h"
 
 static test_result_t test_in_order_packed(struct virtio_dev *dev,
                                           struct vring_packed *vr)
 {
-    /* Submit 3 sequential read requests, each a single descriptor */
-    struct virtio_blk_outhdr *hdrs[3];
-    uint8_t *bufs[3];
+    if (vr->size < 9)
+        return TEST_SKIP;
 
-    for (int i = 0; i < 3; i++) {
-        hdrs[i] = rig_alloc_pages(1);
-        bufs[i] = rig_alloc_pages(1);
+    struct virtio_blk_outhdr *headers[3];
+    uint8_t *data[3];
+    uint8_t *statuses[3];
+    for (uint16_t request = 0; request < 3; request++) {
+        headers[request] = blk_hdr(VIRTIO_BLK_T_IN, request);
+        data[request] = rig_alloc_pages(1);
+        statuses[request] = rig_alloc_pages(1);
+        *statuses[request] = 0xFF;
 
-        hdrs[i]->type = VIRTIO_BLK_T_IN;
-        hdrs[i]->ioprio = 0;
-        hdrs[i]->sector = (uint64_t)i;
-
-        /* Pack header + data + status into one page for simplicity */
-        memcpy(bufs[i], hdrs[i], sizeof(*hdrs[i]));
-        /* status at offset 512+16 */
-        bufs[i][sizeof(*hdrs[i]) + 512] = 0xFF;
+        struct vring_packed_desc descriptors[3] = {
+            {
+                .addr = rig_virt_to_phys(headers[request]),
+                .len = sizeof(*headers[request]),
+                .flags = VRING_PACKED_DESC_F_NEXT,
+            },
+            {
+                .addr = rig_virt_to_phys(data[request]),
+                .len = VIRTIO_BLK_SECTOR_SIZE,
+                .flags = VRING_PACKED_DESC_F_NEXT |
+                         VRING_PACKED_DESC_F_WRITE,
+            },
+            {
+                .addr = rig_virt_to_phys(statuses[request]),
+                .len = 1,
+                .flags = VRING_PACKED_DESC_F_WRITE,
+            },
+        };
+        uint16_t head;
+        uint8_t wrap;
+        if (vring_packed_submit_chain(vr, descriptors, 3, request,
+                                      &head, &wrap) < 0)
+            TFAIL("request %u packed submission failed", request);
     }
-
-    /*
-     * Submit each as a 3-desc chain: hdr(R) -> data(W) -> status(W)
-     * using packed ring mechanics.
-     */
-    uint16_t avail_idx = vr->next_avail;
-    uint8_t wrap = vr->wrap_counter;
-
-    for (int i = 0; i < 3; i++) {
-        /* Use AVAIL matching current wrap counter, !USED */
-        uint16_t avail_flag = wrap ? VRING_PACKED_DESC_F_AVAIL : 0;
-        uint16_t used_flag = wrap ? 0 : VRING_PACKED_DESC_F_USED;
-
-        /* Header descriptor (readable) */
-        vr->desc[avail_idx].addr = rig_virt_to_phys(hdrs[i]);
-        vr->desc[avail_idx].len = sizeof(*hdrs[i]);
-        vr->desc[avail_idx].id = avail_idx;
-        __sync_synchronize();
-        vr->desc[avail_idx].flags = avail_flag | used_flag |
-                                    VRING_PACKED_DESC_F_NEXT;
-
-        avail_idx++;
-        if (avail_idx >= vr->size) {
-            avail_idx = 0;
-            wrap ^= 1;
-        }
-
-        /* Data descriptor (writable) */
-        avail_flag = wrap ? VRING_PACKED_DESC_F_AVAIL : 0;
-        used_flag = wrap ? 0 : VRING_PACKED_DESC_F_USED;
-
-        vr->desc[avail_idx].addr = rig_virt_to_phys(bufs[i]);
-        vr->desc[avail_idx].len = 512;
-        vr->desc[avail_idx].id = avail_idx;
-        __sync_synchronize();
-        vr->desc[avail_idx].flags = avail_flag | used_flag |
-                                    VRING_PACKED_DESC_F_NEXT |
-                                    VRING_PACKED_DESC_F_WRITE;
-
-        avail_idx++;
-        if (avail_idx >= vr->size) {
-            avail_idx = 0;
-            wrap ^= 1;
-        }
-
-        /* Status descriptor (writable, end of chain) */
-        avail_flag = wrap ? VRING_PACKED_DESC_F_AVAIL : 0;
-        used_flag = wrap ? 0 : VRING_PACKED_DESC_F_USED;
-
-        vr->desc[avail_idx].addr = rig_virt_to_phys(bufs[i]) + sizeof(*hdrs[i]) + 512;
-        vr->desc[avail_idx].len = 1;
-        vr->desc[avail_idx].id = avail_idx;
-        __sync_synchronize();
-        vr->desc[avail_idx].flags = avail_flag | used_flag |
-                                    VRING_PACKED_DESC_F_WRITE;
-
-        avail_idx++;
-        if (avail_idx >= vr->size) {
-            avail_idx = 0;
-            wrap ^= 1;
-        }
-    }
-
-    vr->next_avail = avail_idx;
-    vr->wrap_counter = wrap;
 
     __sync_synchronize();
     virtio_pci_kick(dev, vr->queue);
 
-    /* Wait for at least 1 used */
     int elapsed = 0;
-    uint16_t check_idx = 0;
-    uint8_t check_wrap = 1; /* initial wrap counter */
-    while (elapsed < VV_TIMEOUT_MS * 1000) {
+    uint16_t completed = 0;
+    while (completed < 3 && elapsed < VV_TIMEOUT_MS * 1000) {
         usleep(10000);
-        if (vring_packed_desc_is_used(vr, check_idx, check_wrap))
-            return TEST_PASS;
+        uint16_t id;
+        if (vring_packed_next_used(vr, &id, NULL) == 0) {
+            if (id < completed || id >= 3)
+                TFAIL("packed completion ID %u is out of order", id);
+            uint16_t next_completed = id + 1;
+            for (uint16_t request = completed; request < next_completed;
+                 request++) {
+                if (*statuses[request] != VIRTIO_BLK_S_OK)
+                    TFAIL("request %u returned status %u", request,
+                          *statuses[request]);
+            }
+            vring_packed_advance_used(vr, 3 * (next_completed - completed));
+            completed = next_completed;
+        }
         elapsed += 10000;
     }
+
+    if (completed == 3)
+        return TEST_PASS;
 
     uint8_t status = dev->common->device_status;
     if (status == 0)
         TWEDGED("status == 0");
-    TREJECT("no device response within timeout");
+    TREJECT("not all packed requests completed");
 }
 
-REGISTER_TEST_PACKED(P0030, VIRTIO_PCI_DEVICE_BLK, test_in_order_packed,
+REGISTER_TEST_PACKED_REQUIRES(P0030, VIRTIO_PCI_DEVICE_BLK,
+                     test_in_order_packed,
                      "Packed sequential submission verifying in-order used",
-                     VIRTIO_SPEC_V1_2, "2.8.12");
+                     VIRTIO_SPEC_V1_2, "2.8.8",
+                     1ULL << VIRTIO_F_IN_ORDER);
