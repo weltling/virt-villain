@@ -543,7 +543,7 @@ def main(argv=None):
                             "(default: target/virtio/init)")
     g_vmm.add_argument("--initramfs", default=INITRAMFS, metavar="PATH",
                        help="Guest archive (default: target/virtio/initramfs.cpio.gz)")
-    g_vmm.add_argument("-s", "--cpus", type=int, default=None, metavar="N",
+    g_vmm.add_argument("-s", "--cpus", type=cli.positive_int, default=None, metavar="N",
                        help="vCPUs per VM (default: 4 CH, 1 QEMU)")
     g_vmm.add_argument("-M", "--memory", default="512M", type=_normalize_mem,
                        metavar="SIZE",
@@ -585,16 +585,16 @@ def main(argv=None):
     g_sel.add_argument("--skip-unsupported", action="store_true",
                        help="Probe the VMM and drop tests it cannot run")
     cli.add_test_order(g_sel)
-    g_sel.add_argument("--batch", type=int, default=0, metavar="N",
+    g_sel.add_argument("--batch", type=cli.nonnegative_int, default=0, metavar="N",
                        help="Run N tests per VM boot, 0 disables (default: 0)")
 
     g_exec = parser.add_argument_group("execution")
-    g_exec.add_argument("-j", "--jobs", type=int, default=1, metavar="N",
+    g_exec.add_argument("-j", "--jobs", type=cli.positive_int, default=1, metavar="N",
                         help="Run N tests in parallel (default: 1)")
-    g_exec.add_argument("-t", "--timeout", type=int, default=30,
+    g_exec.add_argument("-t", "--timeout", type=cli.positive_int, default=30,
                         metavar="SEC",
                         help="Per test timeout in seconds (default: 30)")
-    g_exec.add_argument("--retries", type=int, default=0, metavar="N",
+    g_exec.add_argument("--retries", type=cli.nonnegative_int, default=0, metavar="N",
                         help="Retry a failing test up to N times to spot "
                              "flakiness (default: 0)")
 
@@ -635,9 +635,6 @@ def main(argv=None):
     print_banner(sys.stderr, init_binary=args.runner or INIT_BINARY)
 
     _install_termination_as_interrupt()
-
-    if args.retries < 0:
-        sys.exit("--retries must not be negative")
 
     if args.apply_sysconfig:
         enable_sysconfigs(args.vmm)

@@ -3,6 +3,7 @@
 
 import argparse
 import fnmatch
+import math
 import os
 from pathlib import Path
 import re
@@ -24,6 +25,27 @@ def executable_path(value):
     if not path.is_file() or not os.access(path, os.X_OK):
         raise argparse.ArgumentTypeError(f"Not an executable file: {value}")
     return str(path)
+
+
+def positive_int(value):
+    number = int(value)
+    if number < 1:
+        raise argparse.ArgumentTypeError("must be a positive integer")
+    return number
+
+
+def nonnegative_int(value):
+    number = int(value)
+    if number < 0:
+        raise argparse.ArgumentTypeError("must not be negative")
+    return number
+
+
+def positive_seconds(value):
+    number = float(value)
+    if not math.isfinite(number) or number <= 0:
+        raise argparse.ArgumentTypeError("must be positive and finite")
+    return number
 
 
 def add_test_ids(parser):

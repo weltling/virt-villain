@@ -105,10 +105,10 @@ def build_parser():
 
     g_exec = parser.add_argument_group("execution")
     g_exec.add_argument(
-        "-j", "--jobs", type=int, default=1, metavar="N",
+        "-j", "--jobs", type=cli.positive_int, default=1, metavar="N",
         help="Run N tests in parallel (default: 1)")
     g_exec.add_argument(
-        "-t", "--timeout", type=float, default=10.0, metavar="SEC",
+        "-t", "--timeout", type=cli.positive_seconds, default=10.0, metavar="SEC",
         help="Per-test execution deadline in seconds (default: 10)")
 
     g_out = parser.add_argument_group("output and reporting")
@@ -133,10 +133,6 @@ def main(argv=None):
     parser = build_parser()
     args = parser.parse_args(argv)
 
-    if args.jobs < 1:
-        sys.exit("--jobs must be at least 1")
-    if args.timeout <= 0:
-        sys.exit("--timeout must be positive")
     if args.output and args.format == "text":
         sys.exit("--output requires --format json or --format junit")
 

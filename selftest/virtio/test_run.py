@@ -576,6 +576,14 @@ def test_unit_openvmm_probe_filters_capabilities_and_releases_terminal():
                     raise AssertionError("probe terminal descriptor leaked")
 
 
+def test_run_rejects_out_of_range_options():
+    for option, value in (("--jobs", "0"), ("--cpus", "-1"),
+                          ("--timeout", "0"), ("--batch", "-1")):
+        result = run_runner(option, value, "PASS")
+        assert result.returncode == 2, result.stdout + result.stderr
+        assert option in result.stderr
+
+
 def test_artifact_paths():
     from unittest.mock import patch
 
@@ -2514,8 +2522,8 @@ def test_unit_apply_retries_zero_is_noop():
 
 def test_retries_flag_rejects_negative():
     result = run_runner("--retries", "-1", "RNG0001")
-    assert result.returncode != 0
-    assert "--retries must not be negative" in (result.stderr + result.stdout)
+    assert result.returncode == 2
+    assert "argument --retries: must not be negative" in result.stderr
 
 
 # ---------------------------------------------------------------------------

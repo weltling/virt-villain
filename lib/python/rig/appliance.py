@@ -6,7 +6,6 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 import json
-import math
 from pathlib import Path
 import re
 import shutil
@@ -20,7 +19,7 @@ import uuid
 from rig import execution, process, reporting
 from rig.artifacts import sha256
 from rig.build import BuildSpec
-from rig.cli import add_test_ids, canonicalize_tests
+from rig.cli import add_test_ids, canonicalize_tests, positive_int, positive_seconds
 from rig.console import FileFollower
 from rig.vmm import SmbiosIdentity, observe_host_backend
 
@@ -691,9 +690,9 @@ def parse_args(appliance, argv):
                         help="Kernel image override; defaults to the suite image when configured")
     parser.add_argument("--initramfs", type=Path, default=appliance.initramfs)
     parser.add_argument("--control", help="External watchdog/recovery control executable")
-    parser.add_argument("--timeout", type=float, default=120)
-    parser.add_argument("--repeat", type=int, default=1)
-    parser.add_argument("-j", "--jobs", type=int, default=1, metavar="N",
+    parser.add_argument("--timeout", type=positive_seconds, default=120)
+    parser.add_argument("--repeat", type=positive_int, default=1)
+    parser.add_argument("-j", "--jobs", type=positive_int, default=1, metavar="N",
                         help="Maximum concurrent appliance VMs (default: 1)")
     parser.add_argument("--output", type=Path,
                         help="New directory for diagnostics and runtime artifacts")
@@ -718,10 +717,6 @@ def parse_args(appliance, argv):
             args.initramfs = context.initramfs
         if executes and "--kernel" not in provided:
             args.kernel = appliance.default_kernel(args.build_dir) or args.kernel
-    if args.repeat < 1 or not math.isfinite(args.timeout) or args.timeout <= 0:
-        parser.error("--repeat and --timeout must be positive and finite")
-    if args.jobs < 1:
-        parser.error("--jobs must be a positive integer")
     if args.list and args.tests:
         parser.error(f"{list_option} cannot be combined with test selection")
     if executes and appliance.requires_control and not args.control:
