@@ -74,6 +74,7 @@
 #define SCRATCH(page) ((uint64_t)TLFS_STATE_SCRATCH + (page) * TLFS_STATE_PAGE)
 #define FLUSH_VA UINT64_C(0x200000)
 #define MARKER(index) (UINT64_C(0x544c465300000000) + (index))
+#define CRASH_PARAMETER(index) MARKER(0x100 + (index))
 #define ADDRESS UINT64_C(0xfffffffffffff000)
 #define UD_VECTOR 6
 #define KERNEL_CODE 0x08
@@ -858,6 +859,11 @@ static void guest_state(uint32_t vp)
         ENABLE_HYPERCALLS();
         CHECK(hypercall(CALL_SIGNAL_EVENT | CALL_FAST, UNKNOWN_CONNECTION, 0) & 0xffff,
               INVALID_CONNECTION, ==);
+    } else if (data->scenario == TLFS_CRASH_PARAMETERS) {
+        for (unsigned i = 0; i < TLFS_HV_CRASH_PARAMETERS; ++i)
+            wrmsr(TLFS_HV_MSR_CRASH_P0 + i, CRASH_PARAMETER(i));
+        for (unsigned i = 0; i < TLFS_HV_CRASH_PARAMETERS; ++i)
+            CHECK(rdmsr(TLFS_HV_MSR_CRASH_P0 + i), CRASH_PARAMETER(i), ==);
     } else {
         goto done;
     }
@@ -1148,6 +1154,9 @@ test_result_t tlfs_run_state(enum tlfs_state_case scenario)
     case TLFS_SIGNAL_EVENT:
         setup.privileges = TLFS_HV_ACCESS_HYPERCALL;
         setup.call_privileges = TLFS_ACCESS_SIGNAL_EVENTS;
+        break;
+    case TLFS_CRASH_PARAMETERS:
+        setup.features = TLFS_FEATURE_CRASH_MSRS;
         break;
     case TLFS_CLOCK_PROGRESS:
     case TLFS_CLOCK_READ_ONLY:
