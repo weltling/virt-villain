@@ -34,7 +34,7 @@ from rig.console import merge_streams as _merge_streams  # noqa: F401
 from rig.console import restore_terminal as _restore_term, save_terminal as _save_term
 from virtio import TAG, boot as guest_boot
 from virtio.catalog import read_catalog
-from virtio.cli import print_banner
+from virtio.cli import add_block_io, add_disk_format, print_banner
 from rig.diagnostics import security_triage as _security_triage
 from rig.host import enable_sysconfigs
 from rig.process import (
@@ -59,7 +59,6 @@ INIT_BINARY = str(output_directory(_SCRIPT_DIR) / "init")
 INITRAMFS = str(output_directory(_SCRIPT_DIR) / "initramfs.cpio.gz")
 DISK_SIZE = 16 * 1024 * 1024  # 16 MiB
 PMEM_SIZE = 128 * 1024 * 1024
-DISK_FORMATS = images.FORMATS
 
 
 def get_test_list(init_binary=INIT_BINARY):
@@ -549,9 +548,7 @@ def main(argv=None):
     g_vmm.add_argument("-M", "--memory", default="512M", type=_normalize_mem,
                        metavar="SIZE",
                        help="Guest memory size (default: 512M)")
-    g_vmm.add_argument("-d", "--disk-type", choices=DISK_FORMATS,
-                       default="raw",
-                       help="Disk image format (default: raw)")
+    add_disk_format(g_vmm)
     g_vmm.add_argument("--blk-queues", type=int, default=4, metavar="N",
                        help="Block device queues (default: 4)")
     g_vmm.add_argument("--net-queues", type=int, default=4, metavar="N",
@@ -560,13 +557,7 @@ def main(argv=None):
                        help="Use packed virtqueues (default)")
     g_vmm.add_argument("--no-packed", action="store_true",
                        help="Use split virtqueues")
-    g_vmm.add_argument("--io-engine",
-                       choices=["default", "io_uring", "aio", "sync"],
-                       default="default",
-                       help="Block IO engine, one of default, io_uring, aio "
-                            "(Linux AIO) or sync (default: default)")
-    g_vmm.add_argument("--direct", action="store_true",
-                       help="Open block backing files with O_DIRECT")
+    add_block_io(g_vmm)
 
     g_sel = parser.add_argument_group("test selection")
     cli.add_test_ids(g_sel)

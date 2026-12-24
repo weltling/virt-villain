@@ -20,6 +20,7 @@ import uuid
 from rig import host, images, metadata, metrics, process, sockets
 from rig.host import has_effective_capability
 from virtio import vmm
+from virtio.cli import add_block_io, add_disk_format
 
 ROOT = str(Path(__file__).resolve().parents[3])
 
@@ -712,12 +713,9 @@ def parse_args(argv=None):
     parser.add_argument("--memory", default="256M")
     parser.add_argument("--disk-size", type=int, default=64, metavar="MIB")
     parser.add_argument("--work-dir", metavar="PATH")
-    parser.add_argument("-d", "--disk-type", choices=DISK_FORMATS,
-                        default="raw")
+    add_disk_format(parser)
     parser.add_argument("--timeout", type=int, default=60)
-    parser.add_argument("--io-engine", choices=("default", "io_uring", "aio", "sync"),
-                        default="default")
-    parser.add_argument("--direct", action="store_true")
+    add_block_io(parser)
     parser.add_argument("--strace-profile", metavar="PATH")
     parser.add_argument("--thread-accounting", action="store_true")
     parser.add_argument("--experiment-class",

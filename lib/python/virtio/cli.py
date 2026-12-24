@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Virt Villain banner shown by the Virtio runner entry points."""
+"""Shared Virtio command line options and banner."""
 
 from pathlib import Path
 from virtio import output_directory
@@ -7,7 +7,21 @@ from virtio import output_directory
 import subprocess
 import sys
 
+from rig import images
+
 INIT_BINARY = str(output_directory(Path(__file__).resolve().parents[3]) / "init")
+
+
+def add_disk_format(parser):
+    parser.add_argument("-d", "--disk-type", choices=images.FORMATS,
+                        default="raw", help="Disk image format (default: raw)")
+
+
+def add_block_io(parser):
+    parser.add_argument("--io-engine", choices=("default", "io_uring", "aio", "sync"),
+                        default="default", help="Block IO engine (default: default)")
+    parser.add_argument("--direct", action="store_true",
+                        help="Open block backing files with O_DIRECT")
 
 
 def print_banner(f=sys.stderr, init_binary=INIT_BINARY):
