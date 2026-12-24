@@ -44,6 +44,7 @@
 #define CALL_UNASSIGNED UINT64_C(0x0005)
 #define CALL_SPIN_WAIT UINT64_C(0x0008)
 #define CALL_CLUSTER_IPI UINT64_C(0x000b)
+#define CALL_CLUSTER_IPI_EX UINT64_C(0x0015)
 #define CALL_FAST (UINT64_C(1) << 16)
 #define CALL_VARIABLE(size) ((uint64_t)(size) << 17)
 #define CALL_REPS(count) ((uint64_t)(count) << 32)
@@ -53,6 +54,7 @@
 #define INVALID_INPUT 3
 #define INVALID_ALIGNMENT 4
 #define INVALID_PARAMETER 5
+#define SET_SPARSE 0
 /* No x64 GPA space extends beyond 52 bits. */
 #define GPA_LIMIT (UINT64_C(1) << 52)
 #define APIC_BASE UINT32_C(0xfee00000)
@@ -779,14 +781,27 @@ static void guest_state(uint32_t vp)
         CHECK(hypercall(CALL_CLUSTER_IPI | CALL_FAST, TLFS_STATE_VECTOR, 1) & 0xffff, 0, ==);
         wait_interrupt(rdmsr(CLOCK) + TIMER_TIMEOUT);
         CHECK(state->interrupts, 1, ==);
-    } else if (data->scenario == TLFS_IPI_REMOTE) {
+    } else if (data->scenario == TLFS_IPI_REMOTE || data->scenario == TLFS_IPI_EX_SPARSE) {
         if (vp == 0)
             ENABLE_HYPERCALLS();
         apic_write(APIC_SPURIOUS, 0x1ff);
         /* Both local APICs accept fixed interrupts before VP0 sends the vector. */
         yield();
-        if (vp == 0)
-            CHECK(hypercall(CALL_CLUSTER_IPI | CALL_FAST, TLFS_STATE_VECTOR, 2) & 0xffff, 0, ==);
+        if (vp == 0) {
+            volatile uint64_t *input = (void *)(uintptr_t)SCRATCH(1);
+            uint64_t result;
+            if (data->scenario == TLFS_IPI_REMOTE) {
+                result = hypercall(CALL_CLUSTER_IPI | CALL_FAST, TLFS_STATE_VECTOR, 2);
+            } else {
+                /* The vector precedes a sparse set of VP1. */
+                input[0] = TLFS_STATE_VECTOR;
+                input[1] = SET_SPARSE;
+                input[2] = 1;
+                input[3] = 2;
+                result = hypercall(CALL_CLUSTER_IPI_EX | CALL_VARIABLE(1), SCRATCH(1), 0);
+            }
+            CHECK(result & 0xffff, 0, ==);
+        }
         /* VP0 waits briefly to catch a vector that it did not target. */
         unsigned target = vp == 1;
         wait_interrupt(rdmsr(CLOCK) + (target ? TIMER_TIMEOUT : TIMER_INTERVAL));
@@ -1066,6 +1081,12 @@ test_result_t tlfs_run_state(enum tlfs_state_case scenario)
     case TLFS_IPI_RESERVED:
         setup.privileges = TLFS_HV_ACCESS_HYPERCALL;
         setup.hypercalls = TLFS_CALL_CLUSTER_IPI;
+        setup.lapic = true;
+        break;
+    case TLFS_IPI_EX_SPARSE:
+        setup.vps = 2;
+        setup.privileges = TLFS_HV_ACCESS_HYPERCALL | TLFS_ACCESS_CLOCK;
+        setup.hypercalls = TLFS_CALL_CLUSTER_IPI | TLFS_CALL_EX_MASKS;
         setup.lapic = true;
         break;
     case TLFS_CLOCK_PROGRESS:
