@@ -243,19 +243,25 @@ struct state_vcpus {
     struct kvm_run *run[TLFS_STATE_VPS];
 };
 
+static void state_segment(struct kvm_segment *segment, uint16_t selector, bool code,
+                          enum tlfs_state_mode mode)
+{
+    bool real = mode == TLFS_STATE_REAL, wide = code && mode == TLFS_STATE_LONG;
+    *segment = (struct kvm_segment){
+        .base = real ? (uint64_t)selector << 4 : 0, .limit = real ? 0xffff : UINT32_MAX,
+        .selector = selector, .type = code ? 11 : 3, .present = 1, .s = 1, .l = wide,
+        .db = !real && !wide, .g = !real,
+    };
+}
+
 static test_result_t start_state_vp(int vcpu, bool synic, const struct tlfs_state_entry *entry)
 {
     struct kvm_sregs sregs;
     if (KVM_CALL(vcpu, KVM_GET_SREGS, &sregs) < 0)
         return TEST_INFRA;
-    sregs.cs = (struct kvm_segment){
-        .selector = entry->code, .limit = UINT32_MAX, .type = 11, .present = 1, .s = 1,
-        .l = entry->long_mode, .db = !entry->long_mode, .g = 1,
-    };
-    sregs.ss = sregs.ds = sregs.es = (struct kvm_segment){
-        .selector = entry->data, .limit = UINT32_MAX, .type = 3, .present = 1, .s = 1,
-        .db = 1, .g = 1,
-    };
+    state_segment(&sregs.cs, entry->code, true, entry->mode);
+    state_segment(&sregs.ss, entry->data, false, entry->mode);
+    sregs.ds = sregs.es = sregs.ss;
     sregs.gdt.base = entry->gdt;
     sregs.gdt.limit = entry->gdt_limit;
     sregs.idt.base = entry->idt;

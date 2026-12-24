@@ -26,6 +26,8 @@ enum {
     TLFS_STATE_PT = TLFS_STATE_BASE + 3 * TLFS_STATE_PAGE,
     TLFS_STATE_IDT = TLFS_STATE_BASE + 5 * TLFS_STATE_PAGE,
     TLFS_STATE_GDT = TLFS_STATE_BASE + 6 * TLFS_STATE_PAGE,
+    TLFS_STATE_TSS = TLFS_STATE_GDT + 256,
+    TLFS_STATE_IVT = TLFS_STATE_GDT + 512,
     TLFS_STATE_IDT32 = TLFS_STATE_GDT + TLFS_STATE_PAGE / 2,
     /* Each VP has its own part of the stack page, VP0 at the top. */
     TLFS_STATE_STACK = TLFS_STATE_BASE + 8 * TLFS_STATE_PAGE,
@@ -57,23 +59,30 @@ enum {
 #define TLFS_CALL_FLUSH (1U << 0)
 #define TLFS_CALL_SPIN_WAIT (1U << 1)
 
+enum tlfs_state_mode {
+    TLFS_STATE_LONG,
+    /* Flat 32 bit code without paging. */
+    TLFS_STATE_PROTECTED,
+    /* Segment bases are the selectors shifted left by four bits. */
+    TLFS_STATE_REAL,
+};
+
 struct tlfs_state_setup {
     enum tlfs_state_case scenario;
     uint32_t privileges;
     uint32_t features;
     uint32_t hypercalls;
     unsigned vps;
-    bool protected_mode;
+    enum tlfs_state_mode mode;
+    /* The identity mapped pages allow user mode access. */
+    bool user;
 };
 
-/*
- * Initial VP state. Protected mode entries run flat 32 bit code without paging.
- * RDI holds the VP index for the long mode entry.
- */
+/* Initial VP state. RDI holds the VP index for the long mode entry. */
 struct tlfs_state_entry {
     uint64_t rip, rsp, rdi, cr0, cr3, cr4, efer, gdt, idt;
     uint16_t gdt_limit, idt_limit, code, data;
-    bool long_mode;
+    enum tlfs_state_mode mode;
 };
 
 /* Guest state of one VP. Guest exception and interrupt handlers address it through GS. */

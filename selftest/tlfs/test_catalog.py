@@ -24,7 +24,8 @@ class CatalogTests(unittest.TestCase):
     @unittest.skipUnless(platform.machine() == "x86_64" and shutil.which("gcc")
                          and shutil.which("objdump"), "x86_64 build tools required")
     def test_state_guest_code_has_no_external_relocations(self):
-        sections = ("tlfs_state_code", "tlfs_state_gp", "tlfs_state_irq", "tlfs_state_code32")
+        sections = ("tlfs_state_code", "tlfs_state_gp", "tlfs_state_irq", "tlfs_state_code32",
+                    "tlfs_state_code16")
         with tempfile.TemporaryDirectory() as work:
             obj = Path(work) / "state.o"
             subprocess.run(["gcc", "-static", "-O2", "-Wall", "-Wextra", "-Werror",

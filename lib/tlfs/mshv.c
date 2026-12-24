@@ -89,20 +89,25 @@ test_result_t tlfs_probe(enum tlfs_instruction instruction, struct tlfs_register
 static test_result_t start_state_vp(int vp, unsigned index, bool start_ap,
                                     const struct tlfs_state_entry *entry)
 {
-    const uint16_t code = entry->long_mode ? 0xa09b : 0xc09b;
+    bool real = entry->mode == TLFS_STATE_REAL;
+    uint16_t code = real ? 0x9b : entry->mode == TLFS_STATE_LONG ? 0xa09b : 0xc09b;
+    uint16_t data = real ? 0x93 : 0xc093;
+    uint32_t limit = real ? 0xffff : UINT32_MAX;
+    uint64_t code_base = real ? (uint64_t)entry->code << 4 : 0;
+    uint64_t data_base = real ? (uint64_t)entry->data << 4 : 0;
     const struct hv_register_assoc initial[] = {
         {.name = MSHV_CR3, .value.reg64 = entry->cr3},
         {.name = MSHV_CR4, .value.reg64 = entry->cr4},
         {.name = MSHV_EFER, .value.reg64 = entry->efer},
         {.name = MSHV_CR0, .value.reg64 = entry->cr0},
         {.name = MSHV_CS, .value.segment = {
-            .limit = UINT32_MAX, .selector = entry->code, .attributes = code}},
+            .base = code_base, .limit = limit, .selector = entry->code, .attributes = code}},
         {.name = MSHV_SS, .value.segment = {
-            .limit = UINT32_MAX, .selector = entry->data, .attributes = 0xc093}},
+            .base = data_base, .limit = limit, .selector = entry->data, .attributes = data}},
         {.name = MSHV_DS, .value.segment = {
-            .limit = UINT32_MAX, .selector = entry->data, .attributes = 0xc093}},
+            .base = data_base, .limit = limit, .selector = entry->data, .attributes = data}},
         {.name = MSHV_ES, .value.segment = {
-            .limit = UINT32_MAX, .selector = entry->data, .attributes = 0xc093}},
+            .base = data_base, .limit = limit, .selector = entry->data, .attributes = data}},
         {.name = MSHV_LDTR, .value.segment = {.limit = 0xffff, .attributes = 0x82}},
         {.name = MSHV_TR, .value.segment = {.limit = 0xffff, .selector = 24, .attributes = 0x8b}},
         {.name = MSHV_GDTR, .value.table = {.limit = entry->gdt_limit, .base = entry->gdt}},

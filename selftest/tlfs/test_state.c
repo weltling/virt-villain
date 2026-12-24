@@ -42,6 +42,11 @@ int main(void)
     state->status = GP_EXPECTED;
     assert(finish_state(memory, 0, TLFS_STATE_GP_PORT, 0) == TEST_PASS);
     assert(finish_state(memory, 0, TLFS_STATE_FAULT_PORT, 14) == TEST_FAIL);
+    state->status = UD_EXPECTED;
+    assert(finish_state(memory, 0, TLFS_STATE_FAULT_PORT, UD_VECTOR) == TEST_PASS);
+    assert(finish_state(memory, 0, TLFS_STATE_GP_PORT, 0) == TEST_FAIL);
+    state->status = UD_MISSING;
+    assert(finish_state(memory, 0, TLFS_EXIT_PORT, 0) == TEST_FAIL);
     state->status = GP_MISSING;
     assert(finish_state(memory, 0, TLFS_EXIT_PORT, 0) == TEST_FAIL);
     state->status = NOT_RECOMMENDED;

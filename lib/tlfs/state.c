@@ -53,16 +53,32 @@
 #define FLUSH_VA UINT64_C(0x200000)
 #define MARKER(index) (UINT64_C(0x544c465300000000) + (index))
 #define ADDRESS UINT64_C(0xfffffffffffff000)
+#define UD_VECTOR 6
+#define KERNEL_CODE 0x08
+#define KERNEL_DATA 0x10
+#define PROTECTED_CODE 0x20
+#define USER_CODE 0x28
+#define USER_DATA 0x30
+#define TSS_SELECTOR 0x38
+#define GDT_ENTRIES 9
+#define TSS_LIMIT 103
 /* GS relative offset of a field in the state of the current VP. */
 #define FIELD(name) offsetof(struct tlfs_state, name)
 /* Absolute address of a field in the state of VP0. */
 #define VP0(name) (TLFS_STATE_DATA + offsetof(struct tlfs_state_data, vp[0].name))
 #define CONFIG(name) (TLFS_STATE_DATA + offsetof(struct tlfs_state_data, name))
+/* Real mode data segments start at TLFS_STATE_BASE. */
+#define REAL(address) ((address) - TLFS_STATE_BASE)
 
 enum {
     COMPLETE = 1, CHECK_FAILED, FEATURE_MISSING, NOT_RECOMMENDED, CLOCK_UNAVAILABLE,
-    GP_EXPECTED, GP_MISSING,
+    GP_EXPECTED, GP_MISSING, UD_EXPECTED, UD_MISSING,
 };
+
+/* Real mode code calls the hypercall page within one 64 KiB code segment. */
+_Static_assert(TLFS_STATE_CODE + TLFS_STATE_CODE_SIZE - TLFS_STATE_SCRATCH <= 0x10000,
+               "TLFS real mode code must reach the hypercall page");
+
 enum { EAX, EBX, ECX, EDX };
 
 struct timer_message {
@@ -192,6 +208,7 @@ extern const uint8_t __start_tlfs_state_code[], __stop_tlfs_state_code[];
 extern const uint8_t __start_tlfs_state_gp[], __stop_tlfs_state_gp[];
 extern const uint8_t __start_tlfs_state_irq[], __stop_tlfs_state_irq[];
 extern const uint8_t __start_tlfs_state_code32[], __stop_tlfs_state_code32[];
+extern const uint8_t __start_tlfs_state_code16[], __stop_tlfs_state_code16[];
 
 __attribute__((used, naked, no_stack_protector, section("tlfs_state_gp")))
 static void guest_gp(void)
@@ -296,6 +313,84 @@ static void guest_protected(void)
                          [missing] "i"(FEATURE_MISSING), [complete] "i"(COMPLETE),
                          [failed] "i"(CHECK_FAILED), [msr] "i"(TPR_MSR),
                          [apic] "i"(APIC_BASE + APIC_TPR), [port] "i"(TLFS_EXIT_PORT));
+}
+
+/* Entered in real mode. CS starts at the hypercall page. DS and SS start at TLFS_STATE_BASE. */
+__attribute__((used, naked, no_stack_protector, section("tlfs_state_code16")))
+static void guest_real(void)
+{
+    /* Gate on CPUID and enable the hypercall page. A call through the page must raise #UD. */
+    __asm__ volatile (".code16\n\t"
+                      "mov %[features], %%eax\n\t"
+                      "xor %%ecx, %%ecx\n\t"
+                      "cpuid\n\t"
+                      "mov %c[privileges], %%ecx\n\t"
+                      "mov %%eax, %%edx\n\t"
+                      "and %%ecx, %%edx\n\t"
+                      "cmp %%ecx, %%edx\n\t"
+                      "je 1f\n\t"
+                      "mov %%eax, %c[actual]\n\t"
+                      "mov %%ecx, %c[expected]\n\t"
+                      "movl %[features], %c[leaf]\n\t"
+                      "movl %[missing], %c[status]\n\t"
+                      "jmp 4f\n"
+                      "1:\n\t"
+                      "mov %[recommendations], %%eax\n\t"
+                      "xor %%ecx, %%ecx\n\t"
+                      "cpuid\n\t"
+                      "cmp %[never], %%ebx\n\t"
+                      "jne 2f\n\t"
+                      "mov %%ebx, %c[actual]\n\t"
+                      "movl %[recommendations], %c[leaf]\n\t"
+                      "movl %[ebx], %c[reg]\n\t"
+                      "movl %[not_recommended], %c[status]\n\t"
+                      "jmp 4f\n"
+                      "2:\n\t"
+                      "mov %[os_id], %%ecx\n\t"
+                      "mov %[os_id_low], %%eax\n\t"
+                      "mov %[os_id_high], %%edx\n\t"
+                      "wrmsr\n\t"
+                      "mov %[hypercall], %%ecx\n\t"
+                      "mov %[page], %%eax\n\t"
+                      "xor %%edx, %%edx\n\t"
+                      "wrmsr\n\t"
+                      "rdmsr\n\t"
+                      "incl %c[step]\n\t"
+                      "test $1, %%al\n\t"
+                      "jnz 3f\n\t"
+                      "mov %%eax, %c[actual]\n\t"
+                      "movl $1, %c[expected]\n\t"
+                      "movl %[failed], %c[status]\n\t"
+                      "jmp 4f\n"
+                      "3:\n\t"
+                      "movl %[ud_expected], %c[status]\n\t"
+                      /* EDX:EAX holds the input value and EBX:ECX the fast input. */
+                      "mov %[control], %%eax\n\t"
+                      "xor %%edx, %%edx\n\t"
+                      "xor %%ebx, %%ebx\n\t"
+                      "mov $1, %%ecx\n\t"
+                      "xor %%si, %%si\n\t"
+                      "call *%%si\n\t"
+                      "mov %%eax, %c[actual]\n\t"
+                      "movl %[ud_missing], %c[status]\n"
+                      "4:\n\t"
+                      "out %%al, %[port]\n\t"
+                      "hlt\n\t"
+                      ".code64"
+                      :: [features] "i"(TLFS_HV_CPUID_FEATURES),
+                         [recommendations] "i"(RECOMMENDATIONS), [never] "i"(NEVER_NOTIFY),
+                         [privileges] "i"(REAL(CONFIG(privileges))),
+                         [actual] "i"(REAL(VP0(actual))), [expected] "i"(REAL(VP0(expected))),
+                         [leaf] "i"(REAL(VP0(missing_leaf))),
+                         [reg] "i"(REAL(VP0(missing_register))),
+                         [status] "i"(REAL(VP0(status))), [step] "i"(REAL(VP0(step))),
+                         [missing] "i"(FEATURE_MISSING), [not_recommended] "i"(NOT_RECOMMENDED),
+                         [failed] "i"(CHECK_FAILED), [ebx] "i"(EBX),
+                         [ud_expected] "i"(UD_EXPECTED), [ud_missing] "i"(UD_MISSING),
+                         [os_id] "i"(TLFS_HV_MSR_GUEST_OS_ID),
+                         [os_id_low] "i"((uint32_t)OS_ID), [os_id_high] "i"(OS_ID >> 32),
+                         [hypercall] "i"(HYPERCALL), [page] "i"(SCRATCH(0) | ENABLE),
+                         [control] "i"(CALL_SPIN_WAIT | CALL_FAST), [port] "i"(TLFS_EXIT_PORT));
 }
 
 /* Copied into guest RAM. Keep all code and data references local or guest relative. */
@@ -572,7 +667,7 @@ done:
 
 static void gate64(uint64_t *idt, unsigned vector, uint64_t handler)
 {
-    idt[2 * vector] = (handler & 0xffff) | (UINT64_C(0x08) << 16) | (UINT64_C(0x8e) << 40) |
+    idt[2 * vector] = (handler & 0xffff) | ((uint64_t)KERNEL_CODE << 16) | (UINT64_C(0x8e) << 40) |
                       ((handler >> 16 & 0xffff) << 48);
     idt[2 * vector + 1] = handler >> 32;
 }
@@ -586,11 +681,13 @@ static struct tlfs_state *vp_state(void *memory, unsigned vp)
 test_result_t tlfs_prepare_state(void *memory, const struct tlfs_state_setup *setup,
                                  struct tlfs_state_entry entry[TLFS_STATE_VPS])
 {
-    enum { STATE, GP, IRQ, PROTECTED, SECTIONS };
+    enum { STATE, GP, IRQ, PROTECTED, REAL_MODE, SECTIONS };
     const uint8_t *start[] = {__start_tlfs_state_code, __start_tlfs_state_gp,
-                              __start_tlfs_state_irq, __start_tlfs_state_code32};
+                              __start_tlfs_state_irq, __start_tlfs_state_code32,
+                              __start_tlfs_state_code16};
     const uint8_t *stop[] = {__stop_tlfs_state_code, __stop_tlfs_state_gp,
-                             __stop_tlfs_state_irq, __stop_tlfs_state_code32};
+                             __stop_tlfs_state_irq, __stop_tlfs_state_code32,
+                             __stop_tlfs_state_code16};
     uint64_t address[SECTIONS], next = TLFS_STATE_CODE;
     for (unsigned i = 0; i < SECTIONS; ++i) {
         address[i] = next;
@@ -607,6 +704,7 @@ test_result_t tlfs_prepare_state(void *memory, const struct tlfs_state_setup *se
     for (unsigned i = 0; i < SECTIONS; ++i)
         memcpy(base + address[i] - TLFS_STATE_BASE, start[i], (size_t)(stop[i] - start[i]));
     for (unsigned vector = 0; vector < 32; ++vector) {
+        /* These encodings do not depend on the processor mode. */
         const uint8_t fault[] = {0xb0, (uint8_t)vector, 0xe6, TLFS_STATE_FAULT_PORT, 0xf4};
         const uint8_t gp[] = {0xe6, TLFS_STATE_GP_PORT, 0xf4};
         uint8_t *stub = base + stubs + 8 * vector - TLFS_STATE_BASE;
@@ -620,25 +718,38 @@ test_result_t tlfs_prepare_state(void *memory, const struct tlfs_state_setup *se
 
     uint64_t *idt = (void *)(base + TLFS_STATE_IDT - TLFS_STATE_BASE);
     uint64_t *idt32 = (void *)(base + TLFS_STATE_IDT32 - TLFS_STATE_BASE);
+    uint32_t *ivt = (void *)(base + TLFS_STATE_IVT - TLFS_STATE_BASE);
     for (unsigned vector = 0; vector < 32; ++vector) {
         uint64_t handler = stubs + 8 * vector;
         gate64(idt, vector, vector == 13 ? address[GP] : handler);
-        idt32[vector] = (handler & 0xffff) | (UINT64_C(0x20) << 16) | (UINT64_C(0x8e) << 40) |
-                        ((handler >> 16 & 0xffff) << 48);
+        idt32[vector] = (handler & 0xffff) | ((uint64_t)PROTECTED_CODE << 16) |
+                        (UINT64_C(0x8e) << 40) | ((handler >> 16 & 0xffff) << 48);
+        ivt[vector] = (uint32_t)(handler & 0xf) | (uint32_t)(handler >> 4) << 16;
     }
     gate64(idt, TLFS_STATE_VECTOR, address[IRQ]);
     gate64(idt, 0xff, spurious);
     uint64_t *gdt = (void *)(base + TLFS_STATE_GDT - TLFS_STATE_BASE);
-    gdt[1] = UINT64_C(0x00af9b000000ffff);
-    gdt[2] = UINT64_C(0x00cf93000000ffff);
-    gdt[4] = UINT64_C(0x00cf9b000000ffff);
+    gdt[KERNEL_CODE / 8] = UINT64_C(0x00af9b000000ffff);
+    gdt[KERNEL_DATA / 8] = UINT64_C(0x00cf93000000ffff);
+    gdt[PROTECTED_CODE / 8] = UINT64_C(0x00cf9b000000ffff);
+    gdt[USER_CODE / 8] = UINT64_C(0x00affb000000ffff);
+    gdt[USER_DATA / 8] = UINT64_C(0x00cff3000000ffff);
+    /* An available 64 bit TSS without an I/O permission bitmap. The guest sets RSP0. */
+    uint64_t tss = TLFS_STATE_TSS;
+    gdt[TSS_SELECTOR / 8] = TSS_LIMIT | (tss & 0xffffff) << 16 | UINT64_C(0x89) << 40 |
+                            (tss >> 24 & 0xff) << 56;
+    gdt[TSS_SELECTOR / 8 + 1] = tss >> 32;
+    uint8_t *segment = base + TLFS_STATE_TSS - TLFS_STATE_BASE;
+    memset(segment, 0, TSS_LIMIT + 1);
+    segment[102] = TSS_LIMIT + 1;
 
     uint64_t *pml4 = memory, *pdpt = pml4 + 512, *pd = pdpt + 512;
     uint64_t *apic = (void *)(base + 4 * TLFS_STATE_PAGE);
-    pml4[0] = (TLFS_STATE_BASE + TLFS_STATE_PAGE) | 3;
-    pdpt[0] = (TLFS_STATE_BASE + 2 * TLFS_STATE_PAGE) | 3;
+    uint64_t user = setup->user ? 4 : 0;
+    pml4[0] = (TLFS_STATE_BASE + TLFS_STATE_PAGE) | 3 | user;
+    pdpt[0] = (TLFS_STATE_BASE + 2 * TLFS_STATE_PAGE) | 3 | user;
     pdpt[APIC_BASE >> 30] = (TLFS_STATE_BASE + 4 * TLFS_STATE_PAGE) | 3;
-    pd[0] = 0x83;
+    pd[0] = 0x83 | user;
     pd[FLUSH_VA >> 21] = TLFS_STATE_PT | 3;
     apic[(APIC_BASE >> 21) & 511] = APIC_BASE | 0x9b;
 
@@ -649,24 +760,33 @@ test_result_t tlfs_prepare_state(void *memory, const struct tlfs_state_setup *se
     data->features = setup->features;
     data->hypercalls = setup->hypercalls;
 
-    bool protected_mode = setup->protected_mode;
     for (unsigned vp = 0; vp < TLFS_STATE_VPS; ++vp) {
         entry[vp] = (struct tlfs_state_entry){
-            .rip = address[protected_mode ? PROTECTED : STATE],
-            .rsp = TLFS_STATE_STACK - vp * TLFS_STATE_STACK_SIZE - 8,
-            .rdi = vp,
-            .cr0 = protected_mode ? 0x33 : 0x80010033,
-            .cr3 = protected_mode ? 0 : TLFS_STATE_BASE,
-            .cr4 = protected_mode ? 0 : 0x20,
-            .efer = protected_mode ? 0 : 0x500,
-            .gdt = TLFS_STATE_GDT,
-            .idt = protected_mode ? TLFS_STATE_IDT32 : TLFS_STATE_IDT,
-            .gdt_limit = 5 * 8 - 1,
-            .idt_limit = protected_mode ? 32 * 8 - 1 : 256 * 16 - 1,
-            .code = protected_mode ? 0x20 : 0x08,
-            .data = 0x10,
-            .long_mode = !protected_mode,
+            .rip = address[STATE], .rsp = TLFS_STATE_STACK - vp * TLFS_STATE_STACK_SIZE - 8,
+            .rdi = vp, .cr0 = 0x80010033, .cr3 = TLFS_STATE_BASE, .cr4 = 0x20, .efer = 0x500,
+            .gdt = TLFS_STATE_GDT, .idt = TLFS_STATE_IDT, .gdt_limit = GDT_ENTRIES * 8 - 1,
+            .idt_limit = 256 * 16 - 1, .code = KERNEL_CODE, .data = KERNEL_DATA,
+            .mode = TLFS_STATE_LONG,
         };
+    }
+    if (setup->mode == TLFS_STATE_PROTECTED) {
+        entry[0].rip = address[PROTECTED];
+        entry[0].cr0 = 0x33;
+        entry[0].cr3 = entry[0].cr4 = entry[0].efer = 0;
+        entry[0].idt = TLFS_STATE_IDT32;
+        entry[0].idt_limit = 32 * 8 - 1;
+        entry[0].code = PROTECTED_CODE;
+        entry[0].mode = TLFS_STATE_PROTECTED;
+    } else if (setup->mode == TLFS_STATE_REAL) {
+        entry[0].rip = address[REAL_MODE] - SCRATCH(0);
+        entry[0].rsp = REAL(entry[0].rsp);
+        entry[0].cr0 = 0x10;
+        entry[0].cr3 = entry[0].cr4 = entry[0].efer = 0;
+        entry[0].idt = TLFS_STATE_IVT;
+        entry[0].idt_limit = 32 * 4 - 1;
+        entry[0].code = SCRATCH(0) >> 4;
+        entry[0].data = TLFS_STATE_BASE >> 4;
+        entry[0].mode = TLFS_STATE_REAL;
     }
     return TEST_PASS;
 }
@@ -676,6 +796,8 @@ static test_result_t finish_state(void *memory, unsigned vp, unsigned port, uint
     static const char *const registers[] = {"EAX", "EBX", "ECX", "EDX"};
     struct tlfs_state *state = vp_state(memory, vp);
     if (port == TLFS_STATE_GP_PORT && state->status == GP_EXPECTED)
+        return TEST_PASS;
+    if (port == TLFS_STATE_FAULT_PORT && value == UD_VECTOR && state->status == UD_EXPECTED)
         return TEST_PASS;
     if (port == TLFS_STATE_GP_PORT)
         TFAIL("unexpected TLFS guest #GP on VP%u after check %u", vp, state->step);
@@ -697,6 +819,9 @@ static test_result_t finish_state(void *memory, unsigned vp, unsigned port, uint
         TSKIP("reference TSC sequence is zero, use the reference counter MSR");
     case GP_MISSING:
         TFAIL("VP%u check %u: expected #GP, the access completed with 0x%" PRIx64,
+              vp, state->step, state->actual);
+    case UD_MISSING:
+        TFAIL("VP%u check %u: expected #UD, the hypercall returned 0x%" PRIx64,
               vp, state->step, state->actual);
     case CHECK_FAILED:
         TFAIL("VP%u check %u: actual=0x%" PRIx64 " expected=0x%" PRIx64,
@@ -786,7 +911,7 @@ test_result_t tlfs_run_state(enum tlfs_state_case scenario)
         setup.privileges = TLFS_ACCESS_TIMER | TLFS_ACCESS_SYNIC | TLFS_ACCESS_CLOCK;
         break;
     case TLFS_TPR_ALIAS:
-        setup.protected_mode = true;
+        setup.mode = TLFS_STATE_PROTECTED;
         __attribute__((fallthrough));
     case TLFS_EOI_WRITE_ONLY:
         setup.privileges = TLFS_ACCESS_APIC;
