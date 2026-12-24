@@ -203,12 +203,8 @@ def main(argv=None):
             backend="oracle", vmm=oracle_path, tag=TAG, triage=security_triage)
         rendered = (outcome.format_json(doc) if args.format == "json"
                     else outcome.format_junit(doc))
-        if args.output:
-            with open(args.output, "w", encoding="utf-8") as fh:
-                fh.write(rendered + "\n")
-            print(f"Wrote {args.format} report to {args.output}", file=human)
-        else:
-            sys.stdout.write(rendered + "\n")
+        reporting.write_report(rendered, args.format, args.output,
+                               stdout=sys.stdout, human=human)
 
     return exit_status
 

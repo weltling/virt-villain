@@ -23,7 +23,7 @@ import tempfile
 import threading
 import time
 
-from rig import cache, cli, control, execution, images, process
+from rig import cache, cli, control, execution, images, process, reporting
 from rig import results as outcome
 from rig import session, sidecar, supervision
 from rig.cli import (
@@ -986,14 +986,10 @@ def main(argv=None):
     if machine_report:
         doc = build_results_doc(results, test_info,
                                 backend_name=backend.name, vmm=args.vmm)
-        report = (outcome.format_json(doc) if args.format == "json"
-                  else outcome.format_junit(doc))
-        if args.output:
-            with open(args.output, "w") as f:
-                f.write(report + "\n")
-            print(f"Wrote {args.format} report to {args.output}", file=human)
-        else:
-            sys.stdout.write(report + "\n")
+        rendered = (outcome.format_json(doc) if args.format == "json"
+                    else outcome.format_junit(doc))
+        reporting.write_report(rendered, args.format, args.output,
+                               stdout=sys.stdout, human=human)
 
     sys.exit(status)
 

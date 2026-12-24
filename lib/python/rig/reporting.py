@@ -19,6 +19,15 @@ STYLES = {
 }
 
 
+def write_report(rendered, format_name, path, *, stdout, human):
+    if path:
+        with open(path, "w", encoding="utf-8") as stream:
+            stream.write(rendered + "\n")
+        print(f"Wrote {format_name} report to {path}", file=human)
+    else:
+        stdout.write(rendered + "\n")
+
+
 def terminal_width(stream):
     try:
         return os.get_terminal_size(stream.fileno()).columns
