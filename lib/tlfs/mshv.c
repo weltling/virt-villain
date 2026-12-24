@@ -173,6 +173,7 @@ static uint64_t synthetic_features(const struct tlfs_state_setup *setup)
         {TLFS_ACCESS_APIC, MSHV_HV_FEATURE_APIC_MSRS},
         {TLFS_HV_ACCESS_HYPERCALL, MSHV_HV_FEATURE_HYPERCALL_REGS},
         {TLFS_ACCESS_TSC_PAGE, MSHV_HV_FEATURE_REFERENCE_TSC},
+        {TLFS_ACCESS_GUEST_IDLE, MSHV_HV_FEATURE_GUEST_IDLE},
     };
     uint64_t synthetic = MSHV_TLFS_BASIC_FEATURES;
     for (unsigned i = 0; i < sizeof(privileges) / sizeof(*privileges); ++i)
@@ -184,6 +185,12 @@ static uint64_t synthetic_features(const struct tlfs_state_setup *setup)
         synthetic |= MSHV_HV_FEATURE_FLUSH_HYPERCALLS;
     if (setup->hypercalls & TLFS_CALL_SPIN_WAIT)
         synthetic |= MSHV_HV_FEATURE_LONG_SPIN_WAIT;
+    if (setup->hypercalls & TLFS_CALL_CLUSTER_IPI)
+        synthetic |= MSHV_HV_FEATURE_CLUSTER_IPI;
+    if (setup->hypercalls & TLFS_CALL_EX_MASKS)
+        synthetic |= MSHV_HV_FEATURE_EX_PROCESSOR_MASKS;
+    if (setup->call_privileges & TLFS_ACCESS_SIGNAL_EVENTS)
+        synthetic |= MSHV_HV_FEATURE_SIGNAL_EVENTS;
     return synthetic;
 }
 
@@ -195,8 +202,7 @@ test_result_t tlfs_execute_state(const struct tlfs_state_setup *setup)
     int mapped = 0;
     test_result_t result = TEST_INFRA;
     mshv_init_context(&fixture);
-    uint64_t flags = setup->privileges & (TLFS_ACCESS_SYNIC | TLFS_ACCESS_APIC) ?
-                     1U << MSHV_PT_BIT_LAPIC : MSHV_PARTITION_FLAGS_NONE;
+    uint64_t flags = setup->lapic ? 1U << MSHV_PT_BIT_LAPIC : MSHV_PARTITION_FLAGS_NONE;
     if (mshv_create_configured(&fixture, flags, synthetic_features(setup)) != TEST_PASS)
         goto out;
     vps[0] = fixture.vp;
@@ -235,7 +241,7 @@ test_result_t tlfs_execute_state(const struct tlfs_state_setup *setup)
             goto out;
     }
     for (unsigned i = 0; i < setup->vps; ++i)
-        if (start_state_vp(vps[i], i, i != 0 && flags != 0, &entry[i]) != TEST_PASS)
+        if (start_state_vp(vps[i], i, i != 0 && setup->lapic, &entry[i]) != TEST_PASS)
             goto out;
     result = tlfs_schedule_state(memory, setup->vps, run_state_vp, vps);
 out:

@@ -52,12 +52,19 @@ enum {
 #define TLFS_ACCESS_TIMER (1U << 3)
 #define TLFS_ACCESS_APIC (1U << 4)
 #define TLFS_ACCESS_TSC_PAGE (1U << 9)
+#define TLFS_ACCESS_GUEST_IDLE (1U << 10)
+/* CPUID 0x40000003 EBX privileges. */
+#define TLFS_ACCESS_POST_MESSAGES (1U << 4)
+#define TLFS_ACCESS_SIGNAL_EVENTS (1U << 5)
 /* CPUID 0x40000003 EDX features. */
+#define TLFS_FEATURE_GUEST_IDLE (1U << 5)
 #define TLFS_FEATURE_HYPERCALL_LOCK (1U << 18)
 #define TLFS_FEATURE_DIRECT_TIMERS (1U << 19)
 /* Hypercalls that require a CPUID 0x40000004 recommendation. */
 #define TLFS_CALL_FLUSH (1U << 0)
 #define TLFS_CALL_SPIN_WAIT (1U << 1)
+#define TLFS_CALL_CLUSTER_IPI (1U << 2)
+#define TLFS_CALL_EX_MASKS (1U << 3)
 
 enum tlfs_state_mode {
     TLFS_STATE_LONG,
@@ -70,10 +77,13 @@ enum tlfs_state_mode {
 struct tlfs_state_setup {
     enum tlfs_state_case scenario;
     uint32_t privileges;
+    uint32_t call_privileges;
     uint32_t features;
     uint32_t hypercalls;
     unsigned vps;
     enum tlfs_state_mode mode;
+    /* The VPs have local APICs that accept fixed interrupts. */
+    bool lapic;
     /* The identity mapped pages allow user mode access. */
     bool user;
 };
@@ -102,6 +112,7 @@ struct tlfs_state {
 struct tlfs_state_data {
     volatile enum tlfs_state_case scenario;
     uint32_t privileges;
+    uint32_t call_privileges;
     uint32_t features;
     uint32_t hypercalls;
     struct tlfs_state vp[TLFS_STATE_VPS];

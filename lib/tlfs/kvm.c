@@ -310,7 +310,6 @@ test_result_t tlfs_execute_state(const struct tlfs_state_setup *setup)
     void *memory = MAP_FAILED;
     test_result_t result = TEST_INFRA;
     bool synic = setup->privileges & TLFS_ACCESS_SYNIC;
-    bool lapic = setup->privileges & (TLFS_ACCESS_SYNIC | TLFS_ACCESS_APIC);
     fd = open(KVM_DEVICE, O_RDWR | O_CLOEXEC);
     if (fd < 0) {
         perror(KVM_DEVICE);
@@ -329,8 +328,8 @@ test_result_t tlfs_execute_state(const struct tlfs_state_setup *setup)
             goto out;
         }
     }
-    /* KVM implements the SynIC and the APIC MSRs only with an in-kernel local APIC. */
-    if (lapic) {
+    /* KVM implements the SynIC, the APIC MSRs and synthetic IPIs only with an in-kernel APIC. */
+    if (setup->lapic) {
         struct kvm_enable_cap cap = {.cap = KVM_CAP_SPLIT_IRQCHIP};
         if (KVM_CALL(vm, KVM_ENABLE_CAP, &cap) < 0)
             goto out;
@@ -363,7 +362,7 @@ test_result_t tlfs_execute_state(const struct tlfs_state_setup *setup)
         if (result != TEST_PASS)
             goto out;
         result = TEST_INFRA;
-        if (i && lapic) {
+        if (i && setup->lapic) {
             struct kvm_mp_state mp = {.mp_state = KVM_MP_STATE_RUNNABLE};
             if (KVM_CALL(vcpus.fd[i], KVM_SET_MP_STATE, &mp) < 0)
                 goto out;

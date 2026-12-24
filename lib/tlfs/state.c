@@ -36,6 +36,8 @@
 #define TIMER_MESSAGE UINT32_C(0x80000010)
 #define LOCAL_FLUSH UINT32_C(2)
 #define REMOTE_FLUSH UINT32_C(4)
+#define CLUSTER_IPI UINT32_C(0x400)
+#define EX_MASKS UINT32_C(0x800)
 #define NEVER_NOTIFY UINT32_C(0xffffffff)
 #define CALL_FLUSH_SPACE UINT64_C(0x0002)
 #define CALL_FLUSH_LIST UINT64_C(0x0003)
@@ -128,15 +130,16 @@ static inline __attribute__((always_inline)) void apic_write(uint32_t reg, uint3
     __asm__ volatile ("movl %0, (%1)" :: "r"(value), "r"((uintptr_t)APIC_BASE + reg) : "memory");
 }
 
-static inline __attribute__((always_inline)) uint64_t hypercall(uint64_t control, uint64_t input)
+static inline __attribute__((always_inline)) uint64_t hypercall(uint64_t control, uint64_t input,
+                                                                uint64_t output)
 {
-    register uint64_t output __asm__("r8") = 0;
+    register uint64_t r8 __asm__("r8") = output;
     uint64_t result;
     /* The call pushes below RSP. Step over the red zone of the caller. */
     __asm__ volatile ("lea -128(%%rsp), %%rsp\n\t"
                       "call *%[page]\n\t"
                       "lea 128(%%rsp), %%rsp"
-                      : "=a"(result), "+c"(control), "+d"(input), "+r"(output)
+                      : "=a"(result), "+c"(control), "+d"(input), "+r"(r8)
                       : [page] "r"(SCRATCH(0))
                       : "r9", "r10", "r11", "memory", "cc");
     return result;
@@ -405,6 +408,8 @@ static void guest_state(uint32_t vp)
     cpuid(TLFS_HV_CPUID_FEATURES, &eax, &ebx, &edx);
     if ((eax & data->privileges) != data->privileges)
         MISSING(FEATURE_MISSING, TLFS_HV_CPUID_FEATURES, EAX, data->privileges, eax);
+    if ((ebx & data->call_privileges) != data->call_privileges)
+        MISSING(FEATURE_MISSING, TLFS_HV_CPUID_FEATURES, EBX, data->call_privileges, ebx);
     if ((edx & data->features) != data->features)
         MISSING(FEATURE_MISSING, TLFS_HV_CPUID_FEATURES, EDX, data->features, edx);
     if (data->hypercalls) {
@@ -413,6 +418,10 @@ static void guest_state(uint32_t vp)
             MISSING(NOT_RECOMMENDED, RECOMMENDATIONS, EAX, LOCAL_FLUSH | REMOTE_FLUSH, eax);
         if ((data->hypercalls & TLFS_CALL_SPIN_WAIT) && ebx == NEVER_NOTIFY)
             MISSING(NOT_RECOMMENDED, RECOMMENDATIONS, EBX, NEVER_NOTIFY, ebx);
+        if ((data->hypercalls & TLFS_CALL_CLUSTER_IPI) && !(eax & CLUSTER_IPI))
+            MISSING(NOT_RECOMMENDED, RECOMMENDATIONS, EAX, CLUSTER_IPI, eax);
+        if ((data->hypercalls & TLFS_CALL_EX_MASKS) && !(eax & EX_MASKS))
+            MISSING(NOT_RECOMMENDED, RECOMMENDATIONS, EAX, EX_MASKS, eax);
     }
 
     if (data->scenario == TLFS_HYPERCALL_LIFECYCLE) {
@@ -549,7 +558,7 @@ static void guest_state(uint32_t vp)
         CHECK(stable, 1, ==);
     } else if (data->scenario == TLFS_SPIN_WAIT) {
         ENABLE_HYPERCALLS();
-        CHECK(hypercall(CALL_SPIN_WAIT | CALL_FAST, 1) & 0xffff, 0, ==);
+        CHECK(hypercall(CALL_SPIN_WAIT | CALL_FAST, 1, 0) & 0xffff, 0, ==);
     } else if (data->scenario == TLFS_FLUSH_SPACE || data->scenario == TLFS_FLUSH_LIST) {
         volatile uint64_t *pte = (void *)(uintptr_t)TLFS_STATE_PT;
         volatile uint64_t *input = (void *)(uintptr_t)SCRATCH(1);
@@ -571,7 +580,7 @@ static void guest_state(uint32_t vp)
         input[3] = FLUSH_VA;
         input[4] = FLUSH_VA + TLFS_STATE_PAGE;
         uint64_t result = hypercall(list ? CALL_FLUSH_LIST | CALL_REPS(2) : CALL_FLUSH_SPACE,
-                                    SCRATCH(1));
+                                    SCRATCH(1), 0);
         CHECK(result & 0xffff, 0, ==);
         if (list)
             CHECK((result >> 32) & 0xfff, 2, ==);
@@ -757,6 +766,7 @@ test_result_t tlfs_prepare_state(void *memory, const struct tlfs_state_setup *se
     memset(data, 0, sizeof(*data));
     data->scenario = setup->scenario;
     data->privileges = setup->privileges;
+    data->call_privileges = setup->call_privileges;
     data->features = setup->features;
     data->hypercalls = setup->hypercalls;
 
@@ -924,5 +934,7 @@ test_result_t tlfs_run_state(enum tlfs_state_case scenario)
         setup.privileges = TLFS_ACCESS_CLOCK | TLFS_ACCESS_TSC_PAGE;
         break;
     }
+    if (setup.privileges & (TLFS_ACCESS_SYNIC | TLFS_ACCESS_APIC))
+        setup.lapic = true;
     return tlfs_execute_state(&setup);
 }
