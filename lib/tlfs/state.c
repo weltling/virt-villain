@@ -45,6 +45,7 @@
 #define CALL_SPIN_WAIT UINT64_C(0x0008)
 #define CALL_FAST (UINT64_C(1) << 16)
 #define CALL_REPS(count) ((uint64_t)(count) << 32)
+#define CALL_START(index) ((uint64_t)(index) << 48)
 #define INVALID_CODE 2
 #define INVALID_INPUT 3
 #define APIC_BASE UINT32_C(0xfee00000)
@@ -695,13 +696,16 @@ static void guest_state(uint32_t vp)
         flush_header(SCRATCH(1));
         CHECK(hypercall(CALL_FLUSH_SPACE | CALL_REPS(1), SCRATCH(1), 0) & 0xffff,
               INVALID_INPUT, ==);
-    } else if (data->scenario == TLFS_INPUT_ZERO_REPS) {
+    } else if (data->scenario == TLFS_INPUT_ZERO_REPS ||
+               data->scenario == TLFS_INPUT_START_INDEX) {
         volatile uint64_t *list = (void *)(uintptr_t)(SCRATCH(1) + 24);
+        unsigned count = data->scenario == TLFS_INPUT_START_INDEX ? 2 : 0;
         ENABLE_HYPERCALLS();
         flush_header(SCRATCH(1));
         list[0] = FLUSH_VA;
         list[1] = FLUSH_VA + TLFS_STATE_PAGE;
-        CHECK(hypercall(CALL_FLUSH_LIST, SCRATCH(1), 0) & 0xffff, INVALID_INPUT, ==);
+        uint64_t control = CALL_FLUSH_LIST | CALL_REPS(count) | CALL_START(count);
+        CHECK(hypercall(control, SCRATCH(1), 0) & 0xffff, INVALID_INPUT, ==);
     } else {
         goto done;
     }
@@ -938,6 +942,7 @@ test_result_t tlfs_run_state(enum tlfs_state_case scenario)
     case TLFS_INPUT_RESERVED:
     case TLFS_INPUT_SIMPLE_REPS:
     case TLFS_INPUT_ZERO_REPS:
+    case TLFS_INPUT_START_INDEX:
         setup.privileges = TLFS_HV_ACCESS_HYPERCALL;
         setup.hypercalls = TLFS_CALL_FLUSH;
         break;
