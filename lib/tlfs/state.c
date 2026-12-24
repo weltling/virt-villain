@@ -73,6 +73,7 @@
 #define TSS_SELECTOR 0x38
 #define GDT_ENTRIES 9
 #define TSS_LIMIT 103
+#define IOPL3 UINT64_C(0x3000)
 /* GS relative offset of a field in the state of the current VP. */
 #define FIELD(name) offsetof(struct tlfs_state, name)
 /* Absolute address of a field in the state of VP0. */
@@ -734,6 +735,42 @@ static void guest_state(uint32_t vp)
     } else if (data->scenario == TLFS_INPUT_GPA_RANGE) {
         ENABLE_HYPERCALLS();
         CHECK(hypercall(CALL_FLUSH_SPACE, GPA_LIMIT, 0) & 0xffff, INVALID_ALIGNMENT, ==);
+    } else if (data->scenario == TLFS_HYPERCALL_USER) {
+        register uint64_t output __asm__("r8") = 0;
+        ENABLE_HYPERCALLS();
+        state->status = UD_EXPECTED;
+        /*
+         * Load a TSS whose RSP0 lies below this frame and its red zone, then enter
+         * user mode with IOPL 3. The hypercall must raise #UD. If it returns, the
+         * user mode code reports the result through the exit port.
+         */
+        __asm__ volatile ("lea -256(%%rsp), %%rax\n\t"
+                          "mov %%rax, %c[rsp0]\n\t"
+                          "mov %[tss], %%ax\n\t"
+                          "ltr %%ax\n\t"
+                          "lea -128(%%rsp), %%rsp\n\t"
+                          "pushq %[ss]\n\t"
+                          "pushq %[stack]\n\t"
+                          "pushq %[flags]\n\t"
+                          "pushq %[cs]\n\t"
+                          "lea 1f(%%rip), %%rax\n\t"
+                          "push %%rax\n\t"
+                          "iretq\n"
+                          "1:\n\t"
+                          "call *%[page]\n\t"
+                          "mov %%rax, %%gs:%c[actual]\n\t"
+                          "movl %[missing], %%gs:%c[status]\n\t"
+                          "out %%al, %[port]\n\t"
+                          "hlt"
+                          :: [rsp0] "i"(TLFS_STATE_TSS + 4), [tss] "i"(TSS_SELECTOR),
+                             [ss] "i"(USER_DATA | 3), [stack] "i"(SCRATCH(5) + TLFS_STATE_PAGE),
+                             [flags] "i"(IOPL3 | 2), [cs] "i"(USER_CODE | 3),
+                             [page] "r"(SCRATCH(0)), "c"(CALL_SPIN_WAIT | CALL_FAST), "d"(1),
+                             "r"(output), [actual] "i"(FIELD(actual)),
+                             [missing] "i"(UD_MISSING), [status] "i"(FIELD(status)),
+                             [port] "i"(TLFS_EXIT_PORT)
+                          : "rax", "memory");
+        goto done;
     } else {
         goto done;
     }
@@ -961,6 +998,9 @@ test_result_t tlfs_run_state(enum tlfs_state_case scenario)
         setup.privileges = TLFS_HV_ACCESS_HYPERCALL;
         setup.features = TLFS_FEATURE_HYPERCALL_LOCK;
         break;
+    case TLFS_HYPERCALL_USER:
+        setup.user = true;
+        __attribute__((fallthrough));
     case TLFS_SPIN_WAIT:
         setup.privileges = TLFS_HV_ACCESS_HYPERCALL;
         setup.hypercalls = TLFS_CALL_SPIN_WAIT;
