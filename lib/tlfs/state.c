@@ -45,6 +45,7 @@
 #define CALL_SPIN_WAIT UINT64_C(0x0008)
 #define CALL_CLUSTER_IPI UINT64_C(0x000b)
 #define CALL_FLUSH_SPACE_EX UINT64_C(0x0013)
+#define CALL_FLUSH_LIST_EX UINT64_C(0x0014)
 #define CALL_CLUSTER_IPI_EX UINT64_C(0x0015)
 #define CALL_FAST (UINT64_C(1) << 16)
 #define CALL_VARIABLE(size) ((uint64_t)(size) << 17)
@@ -588,10 +589,12 @@ static void guest_state(uint32_t vp)
         ENABLE_HYPERCALLS();
         CHECK(hypercall(CALL_SPIN_WAIT | CALL_FAST, 1, 0) & 0xffff, 0, ==);
     } else if (data->scenario == TLFS_FLUSH_SPACE || data->scenario == TLFS_FLUSH_LIST ||
-               data->scenario == TLFS_FLUSH_SPACE_EX || data->scenario == TLFS_INPUT_RESUME) {
+               data->scenario == TLFS_FLUSH_SPACE_EX || data->scenario == TLFS_FLUSH_LIST_EX ||
+               data->scenario == TLFS_INPUT_RESUME) {
         volatile uint64_t *pte = (void *)(uintptr_t)TLFS_STATE_PT;
         volatile uint64_t *input = (void *)(uintptr_t)SCRATCH(1);
-        unsigned ex = data->scenario == TLFS_FLUSH_SPACE_EX;
+        unsigned ex = data->scenario == TLFS_FLUSH_SPACE_EX ||
+                      data->scenario == TLFS_FLUSH_LIST_EX;
         unsigned list = data->scenario != TLFS_FLUSH_SPACE && data->scenario != TLFS_FLUSH_SPACE_EX;
         /* A rep start index of one leaves the first list element to an earlier call. */
         unsigned first = data->scenario == TLFS_INPUT_RESUME;
@@ -618,7 +621,7 @@ static void guest_state(uint32_t vp)
         input[n++] = FLUSH_VA + TLFS_STATE_PAGE;
         uint64_t control = list ? CALL_FLUSH_LIST : CALL_FLUSH_SPACE;
         if (ex)
-            control = CALL_FLUSH_SPACE_EX | CALL_VARIABLE(1);
+            control = (list ? CALL_FLUSH_LIST_EX : CALL_FLUSH_SPACE_EX) | CALL_VARIABLE(1);
         if (list)
             control |= CALL_REPS(2) | CALL_START(first);
         uint64_t result = hypercall(control, SCRATCH(1), 0);
@@ -1078,6 +1081,7 @@ test_result_t tlfs_run_state(enum tlfs_state_case scenario)
         setup.hypercalls = TLFS_CALL_SPIN_WAIT;
         break;
     case TLFS_FLUSH_SPACE_EX:
+    case TLFS_FLUSH_LIST_EX:
         setup.hypercalls = TLFS_CALL_EX_MASKS;
         __attribute__((fallthrough));
     case TLFS_FLUSH_SPACE:
