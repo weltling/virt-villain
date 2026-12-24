@@ -1051,6 +1051,10 @@ struct virtio_crypto_op_data_req {
 #define VIRTIO_ADMIN_CMD_LEGACY_DEV_CFG_WRITE    0x0004
 #define VIRTIO_ADMIN_CMD_LEGACY_DEV_CFG_READ     0x0005
 #define VIRTIO_ADMIN_CMD_LEGACY_NOTIFY_INFO      0x0006
+#define VIRTIO_ADMIN_GROUP_SRIOV                0x0001
+#define VIRTIO_ADMIN_STATUS_OK                  0
+#define VIRTIO_ADMIN_STATUS_EINVAL              22
+#define VIRTIO_ADMIN_STATUS_Q_INVALID_GROUP     4
 
 /* Simplified admin command header used by the list management tests
  * (opcode, group selector, member id only). */
@@ -1081,6 +1085,14 @@ struct virtio_admin_cmd_hdr_short {
 struct virtio_admin_cmd_status {
     uint16_t status;
     uint16_t status_qualifier;
+} __attribute__((packed));
+
+/* Common device-writable admin response followed by optional result data. */
+struct virtio_admin_cmd_response {
+    uint16_t status;
+    uint16_t status_qualifier;
+    uint8_t reserved[4];
+    uint64_t command_specific_result[];
 } __attribute__((packed));
 
 /* Legacy common config access command data (spec 2.12.2). */
