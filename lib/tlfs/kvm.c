@@ -238,7 +238,7 @@ test_result_t tlfs_kvm_probe_vp_index(int advertise, int *guest_gp, struct tlfs_
     return probe(TLFS_RDMSR, regs, features, guest_gp);
 }
 
-static test_result_t run_state_vp(int vcpu, void *memory, int run_size, bool synic,
+static test_result_t run_state_vp(int vcpu, unsigned vp, void *memory, int run_size, bool synic,
                                   const struct tlfs_state_entry *entry)
 {
     struct kvm_sregs sregs;
@@ -260,7 +260,7 @@ static test_result_t run_state_vp(int vcpu, void *memory, int run_size, bool syn
     sregs.cr3 = entry->cr3;
     sregs.cr4 = entry->cr4;
     sregs.efer = entry->efer;
-    struct kvm_regs regs = {.rip = entry->rip, .rsp = entry->rsp, .rflags = 2};
+    struct kvm_regs regs = {.rip = entry->rip, .rsp = entry->rsp, .rdi = entry->rdi, .rflags = 2};
     if (KVM_CALL(vcpu, KVM_SET_SREGS, &sregs) < 0 || KVM_CALL(vcpu, KVM_SET_REGS, &regs) < 0)
         return TEST_INFRA;
     if (synic) {
@@ -282,7 +282,7 @@ static test_result_t run_state_vp(int vcpu, void *memory, int run_size, bool syn
         if (run->exit_reason == KVM_EXIT_IO && run->io.direction == KVM_EXIT_IO_OUT &&
             run->io.size == 1 && run->io.count == 1) {
             uint8_t value = *((uint8_t *)run + run->io.data_offset);
-            result = tlfs_finish_state(memory, run->io.port, value);
+            result = tlfs_finish_state(memory, vp, run->io.port, value);
             goto out;
         }
         printf("tlfs-fail missing state completion: KVM exit=%u\n", run->exit_reason);
@@ -335,8 +335,8 @@ test_result_t tlfs_execute_state(const struct tlfs_state_setup *setup)
         perror("mmap KVM state guest memory");
         goto out;
     }
-    struct tlfs_state_entry entry;
-    if (tlfs_prepare_state(memory, setup, &entry) != TEST_PASS)
+    struct tlfs_state_entry entry[TLFS_STATE_VPS];
+    if (tlfs_prepare_state(memory, setup, entry) != TEST_PASS)
         goto out;
     struct kvm_userspace_memory_region slot = {
         .guest_phys_addr = TLFS_STATE_BASE, .memory_size = TLFS_STATE_SIZE,
@@ -363,11 +363,8 @@ test_result_t tlfs_execute_state(const struct tlfs_state_setup *setup)
                 goto out;
         }
     }
-    struct tlfs_state *state = (void *)((uint8_t *)memory + TLFS_STATE_DATA - TLFS_STATE_BASE);
     for (unsigned i = 0; i < setup->vps; ++i) {
-        state->vp = i;
-        state->status = state->step = 0;
-        result = run_state_vp(vcpu[i], memory, run_size, synic, &entry);
+        result = run_state_vp(vcpu[i], i, memory, run_size, synic, &entry[i]);
         if (result != TEST_PASS)
             break;
     }

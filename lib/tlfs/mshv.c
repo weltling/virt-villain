@@ -109,6 +109,7 @@ static test_result_t run_state_vp(int vp, unsigned index, bool start_ap, void *m
         {.name = MSHV_IDTR, .value.table = {.limit = entry->idt_limit, .base = entry->idt}},
         {.name = MSHV_RIP, .value.reg64 = entry->rip},
         {.name = MSHV_RSP, .value.reg64 = entry->rsp},
+        {.name = MSHV_RDI, .value.reg64 = entry->rdi},
         {.name = MSHV_RFLAGS, .value.reg64 = 2},
     };
     if (mshv_set_registers(vp, index, initial, sizeof(initial) / sizeof(*initial)) != TEST_PASS)
@@ -133,7 +134,7 @@ static test_result_t run_state_vp(int vp, unsigned index, bool start_ap, void *m
     memcpy(&io, message.payload, sizeof(io));
     if (io.header.intercept_access_type != HV_INTERCEPT_ACCESS_WRITE || (io.access_info & 0x1f) != 1)
         TFAIL("unexpected TLFS state I/O intercept: port=0x%x", io.port_number);
-    return tlfs_finish_state(memory, io.port_number, (uint8_t)io.rax);
+    return tlfs_finish_state(memory, index, io.port_number, (uint8_t)io.rax);
 }
 
 static uint64_t synthetic_features(const struct tlfs_state_setup *setup)
@@ -187,8 +188,8 @@ test_result_t tlfs_execute_state(const struct tlfs_state_setup *setup)
         perror("mmap MSHV state guest memory");
         goto out;
     }
-    struct tlfs_state_entry entry;
-    if (tlfs_prepare_state(memory, setup, &entry) != TEST_PASS)
+    struct tlfs_state_entry entry[TLFS_STATE_VPS];
+    if (tlfs_prepare_state(memory, setup, entry) != TEST_PASS)
         goto out;
     struct mshv_user_mem_region region = {
         .size = TLFS_STATE_SIZE, .guest_pfn = TLFS_STATE_BASE / TLFS_STATE_PAGE,
@@ -209,12 +210,9 @@ test_result_t tlfs_execute_state(const struct tlfs_state_setup *setup)
                               "install TLFS state I/O intercept", 0) != TEST_PASS)
             goto out;
     }
-    struct tlfs_state *state = (void *)((uint8_t *)memory + TLFS_STATE_DATA - TLFS_STATE_BASE);
     for (unsigned i = 0; i < setup->vps; ++i) {
-        state->vp = i;
-        state->status = state->step = 0;
         result = run_state_vp(i == 0 ? fixture.vp : sibling, i, i != 0 && flags != 0, memory,
-                              &entry);
+                              &entry[i]);
         if (result != TEST_PASS)
             break;
     }

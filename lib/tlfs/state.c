@@ -21,6 +21,7 @@
 #define SINT0 UINT32_C(0x40000090)
 #define STIMER0 UINT32_C(0x400000b0)
 #define COUNT0 (STIMER0 + 1)
+#define GS_BASE UINT32_C(0xc0000101)
 #define ENABLE UINT64_C(1)
 #define LOCK UINT64_C(2)
 #define PERIODIC UINT64_C(2)
@@ -52,7 +53,11 @@
 #define FLUSH_VA UINT64_C(0x200000)
 #define MARKER(index) (UINT64_C(0x544c465300000000) + (index))
 #define ADDRESS UINT64_C(0xfffffffffffff000)
-#define FIELD(name) (TLFS_STATE_DATA + offsetof(struct tlfs_state, name))
+/* GS relative offset of a field in the state of the current VP. */
+#define FIELD(name) offsetof(struct tlfs_state, name)
+/* Absolute address of a field in the state of VP0. */
+#define VP0(name) (TLFS_STATE_DATA + offsetof(struct tlfs_state_data, vp[0].name))
+#define CONFIG(name) (TLFS_STATE_DATA + offsetof(struct tlfs_state_data, name))
 
 enum {
     COMPLETE = 1, CHECK_FAILED, FEATURE_MISSING, NOT_RECOMMENDED, CLOCK_UNAVAILABLE,
@@ -127,7 +132,7 @@ static inline __attribute__((always_inline)) void wait_interrupt(uint64_t deadli
     __asm__ volatile ("lea -128(%%rsp), %%rsp\n\t"
                       "sti\n"
                       "1:\n\t"
-                      "cmpl $0, %c[count]\n\t"
+                      "cmpl $0, %%gs:%c[count]\n\t"
                       "jne 2f\n\t"
                       "pause\n\t"
                       "mov %[clock], %%ecx\n\t"
@@ -188,7 +193,7 @@ static void guest_gp(void)
 {
     /* A nonzero continuation is armed only for the locked MSR write. */
     __asm__ volatile ("push %%rax\n\t"
-                      "mov %c0, %%rax\n\t"
+                      "mov %%gs:%c0, %%rax\n\t"
                       "test %%rax, %%rax\n\t"
                       "jz 1f\n\t"
                       "mov %%rax, 16(%%rsp)\n\t"
@@ -211,11 +216,11 @@ static void guest_irq(void)
                       "rdmsr\n\t"
                       "shl $32, %%rdx\n\t"
                       "or %%rdx, %%rax\n\t"
-                      "mov %%rax, %c[time]\n\t"
+                      "mov %%rax, %%gs:%c[time]\n\t"
                       "mov %[isr], %%eax\n\t"
                       "mov (%%rax), %%edx\n\t"
-                      "mov %%edx, %c[service]\n\t"
-                      "incl %c[count]\n\t"
+                      "mov %%edx, %%gs:%c[service]\n\t"
+                      "incl %%gs:%c[count]\n\t"
                       "test %[bit], %%edx\n\t"
                       "jz 1f\n\t"
                       "mov %[eoi], %%eax\n\t"
@@ -279,10 +284,10 @@ static void guest_protected(void)
                       "out %%al, %[port]\n\t"
                       "hlt\n\t"
                       ".code64"
-                      :: [leaf] "i"(TLFS_HV_CPUID_FEATURES), [privileges] "i"(FIELD(privileges)),
-                         [actual] "i"(FIELD(actual)), [actual_high] "i"(FIELD(actual) + 4),
-                         [expected] "i"(FIELD(expected)), [missing_leaf] "i"(FIELD(missing_leaf)),
-                         [status] "i"(FIELD(status)), [step] "i"(FIELD(step)),
+                      :: [leaf] "i"(TLFS_HV_CPUID_FEATURES), [privileges] "i"(CONFIG(privileges)),
+                         [actual] "i"(VP0(actual)), [actual_high] "i"(VP0(actual) + 4),
+                         [expected] "i"(VP0(expected)), [missing_leaf] "i"(VP0(missing_leaf)),
+                         [status] "i"(VP0(status)), [step] "i"(VP0(step)),
                          [missing] "i"(FEATURE_MISSING), [complete] "i"(COMPLETE),
                          [failed] "i"(CHECK_FAILED), [msr] "i"(TPR_MSR),
                          [apic] "i"(APIC_BASE + APIC_TPR), [port] "i"(TLFS_EXIT_PORT));
@@ -290,24 +295,27 @@ static void guest_protected(void)
 
 /* Copied into guest RAM. Keep all code and data references local or guest relative. */
 __attribute__((used, noinline, no_stack_protector, section("tlfs_state_code")))
-static void guest_state(void)
+static void guest_state(uint32_t vp)
 {
-    struct tlfs_state *state = (void *)(uintptr_t)TLFS_STATE_DATA;
+    struct tlfs_state_data *data = (void *)(uintptr_t)TLFS_STATE_DATA;
+    struct tlfs_state *state = &data->vp[vp];
+    /* Exception and interrupt handlers find the state of this VP through GS. */
+    wrmsr(GS_BASE, (uintptr_t)state);
     uint32_t eax, ebx, edx;
     cpuid(TLFS_HV_CPUID_FEATURES, &eax, &ebx, &edx);
-    if ((eax & state->privileges) != state->privileges)
-        MISSING(FEATURE_MISSING, TLFS_HV_CPUID_FEATURES, EAX, state->privileges, eax);
-    if ((edx & state->features) != state->features)
-        MISSING(FEATURE_MISSING, TLFS_HV_CPUID_FEATURES, EDX, state->features, edx);
-    if (state->hypercalls) {
+    if ((eax & data->privileges) != data->privileges)
+        MISSING(FEATURE_MISSING, TLFS_HV_CPUID_FEATURES, EAX, data->privileges, eax);
+    if ((edx & data->features) != data->features)
+        MISSING(FEATURE_MISSING, TLFS_HV_CPUID_FEATURES, EDX, data->features, edx);
+    if (data->hypercalls) {
         cpuid(RECOMMENDATIONS, &eax, &ebx, &edx);
-        if ((state->hypercalls & TLFS_CALL_FLUSH) && !(eax & (LOCAL_FLUSH | REMOTE_FLUSH)))
+        if ((data->hypercalls & TLFS_CALL_FLUSH) && !(eax & (LOCAL_FLUSH | REMOTE_FLUSH)))
             MISSING(NOT_RECOMMENDED, RECOMMENDATIONS, EAX, LOCAL_FLUSH | REMOTE_FLUSH, eax);
-        if ((state->hypercalls & TLFS_CALL_SPIN_WAIT) && ebx == NEVER_NOTIFY)
+        if ((data->hypercalls & TLFS_CALL_SPIN_WAIT) && ebx == NEVER_NOTIFY)
             MISSING(NOT_RECOMMENDED, RECOMMENDATIONS, EBX, NEVER_NOTIFY, ebx);
     }
 
-    if (state->scenario == TLFS_HYPERCALL_LIFECYCLE) {
+    if (data->scenario == TLFS_HYPERCALL_LIFECYCLE) {
         wrmsr(HYPERCALL, SCRATCH(0) | ENABLE);
         CHECK(rdmsr(HYPERCALL) & ENABLE, 0, ==);
         wrmsr(TLFS_HV_MSR_GUEST_OS_ID, OS_ID);
@@ -315,14 +323,14 @@ static void guest_state(void)
         CHECK(rdmsr(HYPERCALL) & ENABLE, ENABLE, ==);
         wrmsr(TLFS_HV_MSR_GUEST_OS_ID, 0);
         CHECK(rdmsr(HYPERCALL) & ENABLE, 0, ==);
-    } else if (state->scenario == TLFS_OS_ID_SHARED) {
-        if (state->vp == 0) {
+    } else if (data->scenario == TLFS_OS_ID_SHARED) {
+        if (vp == 0) {
             wrmsr(TLFS_HV_MSR_GUEST_OS_ID, OS_ID);
             CHECK(rdmsr(TLFS_HV_MSR_GUEST_OS_ID), OS_ID, ==);
         } else {
             CHECK(rdmsr(TLFS_HV_MSR_GUEST_OS_ID), OS_ID, ==);
         }
-    } else if (state->scenario == TLFS_CLOCK_PROGRESS) {
+    } else if (data->scenario == TLFS_CLOCK_PROGRESS) {
         uint64_t first = rdmsr(CLOCK), current = first;
         for (unsigned i = 0; i < 8192; ++i) {
             uint64_t next = rdmsr(CLOCK);
@@ -330,24 +338,24 @@ static void guest_state(void)
             current = next;
         }
         CHECK(current, first, >);
-    } else if (state->scenario == TLFS_SINT_DEFAULT) {
+    } else if (data->scenario == TLFS_SINT_DEFAULT) {
         for (unsigned i = 0; i < 16; ++i)
             CHECK(rdmsr(SINT0 + i), MASKED, ==);
-    } else if (state->scenario == TLFS_TIMER_DEFAULT) {
+    } else if (data->scenario == TLFS_TIMER_DEFAULT) {
         for (unsigned i = 0; i < 4; ++i)
             CHECK(rdmsr(STIMER0 + 2 * i), 0, ==);
-    } else if (state->scenario == TLFS_CLOCK_READ_ONLY) {
+    } else if (data->scenario == TLFS_CLOCK_READ_ONLY) {
         uint64_t value = rdmsr(CLOCK);
         state->status = GP_EXPECTED;
         wrmsr(CLOCK, value);
         GP_MISSED(value);
-    } else if (state->scenario == TLFS_HYPERCALL_SHARED) {
-        if (state->vp == 0) {
+    } else if (data->scenario == TLFS_HYPERCALL_SHARED) {
+        if (vp == 0) {
             wrmsr(TLFS_HV_MSR_GUEST_OS_ID, OS_ID);
             wrmsr(HYPERCALL, SCRATCH(0) | ENABLE);
         }
         CHECK(rdmsr(HYPERCALL) & (ADDRESS | ENABLE), SCRATCH(0) | ENABLE, ==);
-    } else if (state->scenario == TLFS_HYPERCALL_LOCK) {
+    } else if (data->scenario == TLFS_HYPERCALL_LOCK) {
         wrmsr(TLFS_HV_MSR_GUEST_OS_ID, OS_ID);
         wrmsr(HYPERCALL, SCRATCH(0) | ENABLE | LOCK);
         CHECK(rdmsr(HYPERCALL) & LOCK, LOCK, ==);
@@ -357,35 +365,35 @@ static void guest_state(void)
          */
         __asm__ volatile ("lea -128(%%rsp), %%rsp\n\t"
                           "lea 1f(%%rip), %%rsi\n\t"
-                          "mov %%rsi, %c[resume]\n\t"
+                          "mov %%rsi, %%gs:%c[resume]\n\t"
                           "wrmsr\n"
-                          "1: movq $0, %c[resume]\n\t"
+                          "1: movq $0, %%gs:%c[resume]\n\t"
                           "lea 128(%%rsp), %%rsp"
                           :: [resume] "i"(FIELD(gp_resume)), "c"(HYPERCALL),
                              "a"((uint32_t)(SCRATCH(1) | ENABLE)), "d"(0)
                           : "rsi", "memory");
         CHECK(rdmsr(HYPERCALL) & (ADDRESS | ENABLE | LOCK), SCRATCH(0) | ENABLE | LOCK, ==);
-    } else if (state->scenario == TLFS_SYNIC_DEFAULT) {
+    } else if (data->scenario == TLFS_SYNIC_DEFAULT) {
         CHECK(rdmsr(SCONTROL), 0, ==);
-    } else if (state->scenario == TLFS_SINT_LOCAL) {
-        if (state->vp == 0)
+    } else if (data->scenario == TLFS_SINT_LOCAL) {
+        if (vp == 0)
             wrmsr(SINT0 + 1, MASKED | 0x40);
-        CHECK(rdmsr(SINT0 + 1), MASKED | (state->vp == 0 ? 0x40 : 0), ==);
-    } else if (state->scenario == TLFS_TIMER_AUTOENABLE || state->scenario == TLFS_TIMER_STOP) {
+        CHECK(rdmsr(SINT0 + 1), MASKED | (vp == 0 ? 0x40 : 0), ==);
+    } else if (data->scenario == TLFS_TIMER_AUTOENABLE || data->scenario == TLFS_TIMER_STOP) {
         wrmsr(STIMER0, TIMER_SINT | PERIODIC | AUTOENABLE);
         wrmsr(COUNT0, UINT64_C(100000000));
         CHECK(rdmsr(STIMER0) & ENABLE, ENABLE, ==);
         wrmsr(COUNT0, 0);
-        if (state->scenario == TLFS_TIMER_STOP) {
+        if (data->scenario == TLFS_TIMER_STOP) {
             CHECK(rdmsr(STIMER0) & ENABLE, 0, ==);
         } else {
             wrmsr(STIMER0, TIMER_SINT | PERIODIC);
             wrmsr(COUNT0, UINT64_C(100000000));
             CHECK(rdmsr(STIMER0) & ENABLE, 0, ==);
         }
-    } else if (state->scenario == TLFS_TIMER_ONESHOT || state->scenario == TLFS_TIMER_PERIODIC) {
+    } else if (data->scenario == TLFS_TIMER_ONESHOT || data->scenario == TLFS_TIMER_PERIODIC) {
         struct timer_message *message = (void *)(uintptr_t)(SCRATCH(0) + 256);
-        unsigned periodic = state->scenario == TLFS_TIMER_PERIODIC;
+        unsigned periodic = data->scenario == TLFS_TIMER_PERIODIC;
         /* Enable the local APIC but keep IF clear to observe messages in RAM. */
         apic_write(APIC_SPURIOUS, 0x1ff);
         wrmsr(SIMP, SCRATCH(0) | ENABLE);
@@ -413,7 +421,7 @@ static void guest_state(void)
         }
         CHECK(rdmsr(STIMER0) & ENABLE, periodic ? ENABLE : 0, ==);
         wrmsr(COUNT0, 0);
-    } else if (state->scenario == TLFS_REFERENCE_TSC) {
+    } else if (data->scenario == TLFS_REFERENCE_TSC) {
         struct reference_page *page = (void *)(uintptr_t)SCRATCH(0);
         wrmsr(TSC_PAGE, SCRATCH(0) | ENABLE);
         unsigned stable = 0;
@@ -439,13 +447,13 @@ static void guest_state(void)
             break;
         }
         CHECK(stable, 1, ==);
-    } else if (state->scenario == TLFS_SPIN_WAIT) {
+    } else if (data->scenario == TLFS_SPIN_WAIT) {
         ENABLE_HYPERCALLS();
         CHECK(hypercall(CALL_SPIN_WAIT | CALL_FAST, 1) & 0xffff, 0, ==);
-    } else if (state->scenario == TLFS_FLUSH_SPACE || state->scenario == TLFS_FLUSH_LIST) {
+    } else if (data->scenario == TLFS_FLUSH_SPACE || data->scenario == TLFS_FLUSH_LIST) {
         volatile uint64_t *pte = (void *)(uintptr_t)TLFS_STATE_PT;
         volatile uint64_t *input = (void *)(uintptr_t)SCRATCH(1);
-        unsigned list = state->scenario == TLFS_FLUSH_LIST;
+        unsigned list = data->scenario == TLFS_FLUSH_LIST;
         ENABLE_HYPERCALLS();
         for (unsigned i = 0; i < 4; ++i)
             *(volatile uint64_t *)(uintptr_t)SCRATCH(2 + i) = MARKER(i);
@@ -470,28 +478,28 @@ static void guest_state(void)
         for (unsigned i = 0; i < 2; ++i)
             CHECK(*(volatile uint64_t *)(uintptr_t)(FLUSH_VA + i * TLFS_STATE_PAGE),
                   MARKER(2 + i), ==);
-    } else if (state->scenario == TLFS_SYNIC_VERSION) {
+    } else if (data->scenario == TLFS_SYNIC_VERSION) {
         CHECK(rdmsr(SVERSION) & UINT32_MAX, 1, ==);
-    } else if (state->scenario == TLFS_SYNIC_VERSION_READ_ONLY) {
+    } else if (data->scenario == TLFS_SYNIC_VERSION_READ_ONLY) {
         uint64_t version = rdmsr(SVERSION);
         state->status = GP_EXPECTED;
         wrmsr(SVERSION, version);
         GP_MISSED(version);
-    } else if (state->scenario == TLFS_SYNIC_PAGE_DEFAULT) {
+    } else if (data->scenario == TLFS_SYNIC_PAGE_DEFAULT) {
         CHECK(rdmsr(SIEFP), 0, ==);
         CHECK(rdmsr(SIMP), 0, ==);
-    } else if (state->scenario == TLFS_SYNIC_PAGE_LOCAL) {
-        if (state->vp == 0) {
+    } else if (data->scenario == TLFS_SYNIC_PAGE_LOCAL) {
+        if (vp == 0) {
             wrmsr(SIEFP, SCRATCH(0) | ENABLE);
             wrmsr(SIMP, SCRATCH(1) | ENABLE);
         }
-        CHECK(rdmsr(SIEFP), state->vp == 0 ? SCRATCH(0) | ENABLE : 0, ==);
-        CHECK(rdmsr(SIMP), state->vp == 0 ? SCRATCH(1) | ENABLE : 0, ==);
-    } else if (state->scenario == TLFS_EOM_READ) {
+        CHECK(rdmsr(SIEFP), vp == 0 ? SCRATCH(0) | ENABLE : 0, ==);
+        CHECK(rdmsr(SIMP), vp == 0 ? SCRATCH(1) | ENABLE : 0, ==);
+    } else if (data->scenario == TLFS_EOM_READ) {
         CHECK(rdmsr(EOM), 0, ==);
         wrmsr(EOM, 0);
         CHECK(rdmsr(EOM), 0, ==);
-    } else if (state->scenario == TLFS_TIMER_DIRECT) {
+    } else if (data->scenario == TLFS_TIMER_DIRECT) {
         apic_write(APIC_SPURIOUS, 0x1ff);
         wrmsr(SIMP, SCRATCH(0) | ENABLE);
         wrmsr(SCONTROL, ENABLE);
@@ -503,7 +511,7 @@ static void guest_state(void)
         CHECK(state->interrupt_time, deadline, >=);
         for (unsigned i = 0; i < 16; ++i)
             CHECK(*(volatile uint32_t *)(uintptr_t)(SCRATCH(0) + 256 * i), 0, ==);
-    } else if (state->scenario == TLFS_SINT_AUTO_EOI) {
+    } else if (data->scenario == TLFS_SINT_AUTO_EOI) {
         struct timer_message *message = (void *)(uintptr_t)(SCRATCH(0) + 256);
         apic_write(APIC_SPURIOUS, 0x1ff);
         wrmsr(SIMP, SCRATCH(0) | ENABLE);
@@ -522,7 +530,7 @@ static void guest_state(void)
             message->type = 0;
             wrmsr(EOM, 0);
         }
-    } else if (state->scenario == TLFS_EOI_WRITE_ONLY) {
+    } else if (data->scenario == TLFS_EOI_WRITE_ONLY) {
         /* A working TPR alias shows that the APIC MSRs are reachable. */
         wrmsr(TPR_MSR, 0x20);
         CHECK(rdmsr(TPR_MSR), 0x20, ==);
@@ -530,7 +538,7 @@ static void guest_state(void)
         state->status = GP_EXPECTED;
         uint64_t value = rdmsr(EOI_MSR);
         GP_MISSED(value);
-    } else if (state->scenario == TLFS_VP_RUNTIME) {
+    } else if (data->scenario == TLFS_VP_RUNTIME) {
         uint64_t deadline = rdmsr(CLOCK) + RUNTIME_TIMEOUT;
         uint64_t first = rdmsr(VP_RUNTIME), current = first;
         for (unsigned samples = 0; samples < 1024 || current == first; ++samples) {
@@ -541,7 +549,7 @@ static void guest_state(void)
                 break;
         }
         CHECK(current, first, >);
-    } else if (state->scenario == TLFS_TSC_PAGE_CONTROL) {
+    } else if (data->scenario == TLFS_TSC_PAGE_CONTROL) {
         CHECK(rdmsr(TSC_PAGE), 0, ==);
         wrmsr(TSC_PAGE, SCRATCH(0) | ENABLE);
         CHECK(rdmsr(TSC_PAGE), SCRATCH(0) | ENABLE, ==);
@@ -565,7 +573,7 @@ static void gate64(uint64_t *idt, unsigned vector, uint64_t handler)
 }
 
 test_result_t tlfs_prepare_state(void *memory, const struct tlfs_state_setup *setup,
-                                 struct tlfs_state_entry *entry)
+                                 struct tlfs_state_entry entry[TLFS_STATE_VPS])
 {
     enum { STATE, GP, IRQ, PROTECTED, SECTIONS };
     const uint8_t *start[] = {__start_tlfs_state_code, __start_tlfs_state_gp,
@@ -623,42 +631,46 @@ test_result_t tlfs_prepare_state(void *memory, const struct tlfs_state_setup *se
     pd[FLUSH_VA >> 21] = TLFS_STATE_PT | 3;
     apic[(APIC_BASE >> 21) & 511] = APIC_BASE | 0x9b;
 
-    struct tlfs_state *state = (void *)(base + TLFS_STATE_DATA - TLFS_STATE_BASE);
-    memset(state, 0, sizeof(*state));
-    state->scenario = setup->scenario;
-    state->privileges = setup->privileges;
-    state->features = setup->features;
-    state->hypercalls = setup->hypercalls;
+    struct tlfs_state_data *data = (void *)(base + TLFS_STATE_DATA - TLFS_STATE_BASE);
+    memset(data, 0, sizeof(*data));
+    data->scenario = setup->scenario;
+    data->privileges = setup->privileges;
+    data->features = setup->features;
+    data->hypercalls = setup->hypercalls;
 
     bool protected_mode = setup->protected_mode;
-    *entry = (struct tlfs_state_entry){
-        .rip = address[protected_mode ? PROTECTED : STATE],
-        .rsp = TLFS_STATE_STACK - 8,
-        .cr0 = protected_mode ? 0x33 : 0x80010033,
-        .cr3 = protected_mode ? 0 : TLFS_STATE_BASE,
-        .cr4 = protected_mode ? 0 : 0x20,
-        .efer = protected_mode ? 0 : 0x500,
-        .gdt = TLFS_STATE_GDT,
-        .idt = protected_mode ? TLFS_STATE_IDT32 : TLFS_STATE_IDT,
-        .gdt_limit = 5 * 8 - 1,
-        .idt_limit = protected_mode ? 32 * 8 - 1 : 256 * 16 - 1,
-        .code = protected_mode ? 0x20 : 0x08,
-        .data = 0x10,
-        .long_mode = !protected_mode,
-    };
+    for (unsigned vp = 0; vp < TLFS_STATE_VPS; ++vp) {
+        entry[vp] = (struct tlfs_state_entry){
+            .rip = address[protected_mode ? PROTECTED : STATE],
+            .rsp = TLFS_STATE_STACK - vp * TLFS_STATE_STACK_SIZE - 8,
+            .rdi = vp,
+            .cr0 = protected_mode ? 0x33 : 0x80010033,
+            .cr3 = protected_mode ? 0 : TLFS_STATE_BASE,
+            .cr4 = protected_mode ? 0 : 0x20,
+            .efer = protected_mode ? 0 : 0x500,
+            .gdt = TLFS_STATE_GDT,
+            .idt = protected_mode ? TLFS_STATE_IDT32 : TLFS_STATE_IDT,
+            .gdt_limit = 5 * 8 - 1,
+            .idt_limit = protected_mode ? 32 * 8 - 1 : 256 * 16 - 1,
+            .code = protected_mode ? 0x20 : 0x08,
+            .data = 0x10,
+            .long_mode = !protected_mode,
+        };
+    }
     return TEST_PASS;
 }
 
-test_result_t tlfs_finish_state(void *memory, unsigned port, uint8_t value)
+test_result_t tlfs_finish_state(void *memory, unsigned vp, unsigned port, uint8_t value)
 {
     static const char *const registers[] = {"EAX", "EBX", "ECX", "EDX"};
-    struct tlfs_state *state = (void *)((uint8_t *)memory + TLFS_STATE_DATA - TLFS_STATE_BASE);
+    struct tlfs_state_data *data = (void *)((uint8_t *)memory + TLFS_STATE_DATA - TLFS_STATE_BASE);
+    struct tlfs_state *state = &data->vp[vp];
     if (port == TLFS_STATE_GP_PORT && state->status == GP_EXPECTED)
         return TEST_PASS;
     if (port == TLFS_STATE_GP_PORT)
-        TFAIL("unexpected TLFS guest #GP after check %u", state->step);
+        TFAIL("unexpected TLFS guest #GP on VP%u after check %u", vp, state->step);
     if (port == TLFS_STATE_FAULT_PORT)
-        TFAIL("unexpected TLFS guest exception %u after check %u", value, state->step);
+        TFAIL("unexpected TLFS guest exception %u on VP%u after check %u", value, vp, state->step);
     if (port != TLFS_EXIT_PORT)
         TINFRA("unexpected TLFS guest I/O port 0x%x", port);
     const char *reg = registers[state->missing_register & 3];
@@ -675,10 +687,10 @@ test_result_t tlfs_finish_state(void *memory, unsigned port, uint8_t value)
         TSKIP("reference TSC sequence is zero, use the reference counter MSR");
     case GP_MISSING:
         TFAIL("VP%u check %u: expected #GP, the access completed with 0x%" PRIx64,
-              state->vp, state->step, state->actual);
+              vp, state->step, state->actual);
     case CHECK_FAILED:
         TFAIL("VP%u check %u: actual=0x%" PRIx64 " expected=0x%" PRIx64,
-              state->vp, state->step, state->actual, state->expected);
+              vp, state->step, state->actual, state->expected);
     default:
         TINFRA("TLFS guest exited without a result: status=%u", state->status);
     }

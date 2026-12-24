@@ -226,6 +226,7 @@ enum mshv_hyperv_register_name {
     MSHV_RDX = 0x00020002,
     MSHV_RBX = 0x00020003,
     MSHV_RSP = 0x00020004,
+    MSHV_RDI = 0x00020007,
     MSHV_RIP = 0x00020010,
     MSHV_RFLAGS = 0x00020011,
     MSHV_XMM0 = 0x00030000,

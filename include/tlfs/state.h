@@ -21,12 +21,15 @@ enum tlfs_state_case {
 /* Guest RAM. The first 2 MiB are identity mapped for long mode scenarios. */
 enum {
     TLFS_STATE_PAGE = 4096,
+    TLFS_STATE_VPS = 2,
     TLFS_STATE_BASE = 0x10000,
     TLFS_STATE_PT = TLFS_STATE_BASE + 3 * TLFS_STATE_PAGE,
     TLFS_STATE_IDT = TLFS_STATE_BASE + 5 * TLFS_STATE_PAGE,
     TLFS_STATE_GDT = TLFS_STATE_BASE + 6 * TLFS_STATE_PAGE,
     TLFS_STATE_IDT32 = TLFS_STATE_GDT + TLFS_STATE_PAGE / 2,
+    /* Each VP has its own part of the stack page, VP0 at the top. */
     TLFS_STATE_STACK = TLFS_STATE_BASE + 8 * TLFS_STATE_PAGE,
+    TLFS_STATE_STACK_SIZE = TLFS_STATE_PAGE / TLFS_STATE_VPS,
     TLFS_STATE_DATA = TLFS_STATE_STACK,
     TLFS_STATE_SCRATCH = TLFS_STATE_DATA + TLFS_STATE_PAGE,
     TLFS_STATE_SCRATCH_PAGES = 6,
@@ -61,19 +64,18 @@ struct tlfs_state_setup {
     bool protected_mode;
 };
 
-/* Initial VP state. Protected mode entries run flat 32 bit code without paging. */
+/*
+ * Initial VP state. Protected mode entries run flat 32 bit code without paging.
+ * RDI holds the VP index for the long mode entry.
+ */
 struct tlfs_state_entry {
-    uint64_t rip, rsp, cr0, cr3, cr4, efer, gdt, idt;
+    uint64_t rip, rsp, rdi, cr0, cr3, cr4, efer, gdt, idt;
     uint16_t gdt_limit, idt_limit, code, data;
     bool long_mode;
 };
 
+/* Guest state of one VP. Guest exception and interrupt handlers address it through GS. */
 struct tlfs_state {
-    volatile enum tlfs_state_case scenario;
-    uint32_t privileges;
-    uint32_t features;
-    uint32_t hypercalls;
-    uint32_t vp;
     uint32_t status;
     uint32_t step;
     uint32_t missing_leaf;
@@ -86,11 +88,19 @@ struct tlfs_state {
     volatile uint32_t in_service;
 };
 
+struct tlfs_state_data {
+    volatile enum tlfs_state_case scenario;
+    uint32_t privileges;
+    uint32_t features;
+    uint32_t hypercalls;
+    struct tlfs_state vp[TLFS_STATE_VPS];
+};
+
 test_result_t tlfs_run_state(enum tlfs_state_case scenario);
 /* Provider hook. Runs the prepared guest on each VP in index order. */
 test_result_t tlfs_execute_state(const struct tlfs_state_setup *setup);
 test_result_t tlfs_prepare_state(void *memory, const struct tlfs_state_setup *setup,
-                                 struct tlfs_state_entry *entry);
-test_result_t tlfs_finish_state(void *memory, unsigned port, uint8_t value);
+                                 struct tlfs_state_entry entry[TLFS_STATE_VPS]);
+test_result_t tlfs_finish_state(void *memory, unsigned vp, unsigned port, uint8_t value);
 
 #endif
