@@ -856,6 +856,10 @@ def main(argv=None):
         else:
             print(format_comparison(comparison))
         return 0
+    try:
+        cli.executable(args.vmm)
+    except RuntimeError as error:
+        sys.exit(str(error))
     build_result = build_guest()
     if build_result:
         return build_result

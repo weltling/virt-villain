@@ -7,6 +7,7 @@ import math
 import os
 from pathlib import Path
 import re
+import shutil
 import sys
 
 
@@ -25,6 +26,14 @@ def executable_path(value):
     if not path.is_file() or not os.access(path, os.X_OK):
         raise argparse.ArgumentTypeError(f"Not an executable file: {value}")
     return str(path)
+
+
+def executable(value):
+    """Resolve an executable path or look up a bare command on PATH."""
+    path = shutil.which(str(value))
+    if path is None:
+        raise RuntimeError(f"Executable not found: {value}")
+    return str(Path(path).resolve())
 
 
 def positive_int(value):

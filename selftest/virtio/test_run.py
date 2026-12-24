@@ -585,6 +585,15 @@ def test_run_rejects_out_of_range_options():
         assert option in result.stderr
 
 
+def test_run_reports_missing_vmm_before_execution():
+    with tempfile.TemporaryDirectory() as directory:
+        vmm = os.path.join(directory, "qemu-system-x86_64")
+        result = run_runner("--vmm", vmm, "PASS")
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert f"Executable not found: {vmm}" in result.stderr
+    assert "[PASS]" not in result.stdout
+
+
 def test_artifact_paths():
     from unittest.mock import patch
 

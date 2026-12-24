@@ -628,9 +628,6 @@ def main(argv=None):
 
     _install_termination_as_interrupt()
 
-    if args.apply_sysconfig:
-        enable_sysconfigs(args.vmm)
-
     machine_report = args.format != "text"
     human = sys.stderr if (machine_report and not args.output) else sys.stdout
     profraw_dir = str(output_directory(_SCRIPT_DIR) / "profraw")
@@ -689,8 +686,11 @@ def main(argv=None):
         vm_opts["accel"] = args.accel
     try:
         guest_boot.validate_options(backend, vm_opts)
-    except ValueError as error:
+        cli.executable(args.vmm)
+    except (ValueError, RuntimeError) as error:
         sys.exit(str(error))
+    if args.apply_sysconfig:
+        enable_sysconfigs(args.vmm)
 
     # Scale the per VM wall clock deadline by the host oversubscription
     # factor. When the user requests more total guest vCPUs than the

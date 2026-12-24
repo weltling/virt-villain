@@ -8,7 +8,6 @@ from dataclasses import dataclass
 import json
 from pathlib import Path
 import re
-import shutil
 import signal
 import subprocess
 import sys
@@ -19,7 +18,7 @@ import uuid
 from rig import execution, process, reporting
 from rig.artifacts import sha256
 from rig.build import BuildSpec
-from rig.cli import add_test_ids, canonicalize_tests, positive_int, positive_seconds
+from rig.cli import add_test_ids, canonicalize_tests, executable, positive_int, positive_seconds
 from rig.console import FileFollower
 from rig.vmm import SmbiosIdentity, observe_host_backend
 
@@ -135,13 +134,6 @@ def smbios_identity(run_id, tests, tag):
         raise ValueError("Invalid SMBIOS test selection")
     return SmbiosIdentity(run_id[:SMBIOS_FIELD_LIMIT],
                           f"{tag}:" + run_id[SMBIOS_FIELD_LIMIT:], selection)
-
-
-def executable(value):
-    path = shutil.which(str(value))
-    if path is None:
-        raise RuntimeError(f"Executable not found: {value}")
-    return str(Path(path).resolve())
 
 
 def catalog(binary, *, metadata=False):
