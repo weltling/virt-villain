@@ -83,11 +83,8 @@ int main(int argc, char **argv)
             print_usage(stdout, argv[0]);
             return 0;
         }
-        if (strcmp(argv[i], "--list") == 0 ||
-            strcmp(argv[i], "--list-tsv") == 0) {
-            virtio_list_tests_tsv(stdout);
+        if (virtio_list_option(argv[i], NULL))
             return 0;
-        }
         if (strcmp(argv[i], "--oracle") == 0) {
             if (i + 1 >= argc) {
                 fprintf(stderr, "error: --oracle requires a path\n");

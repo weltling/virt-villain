@@ -10,6 +10,7 @@
 
 /* Print TAB-separated test catalog matching the Python runner contract. */
 void virtio_list_tests_tsv(FILE *out);
+bool virtio_list_option(const char *option, void (*pretty)(void));
 
 /* Apply TEST_FLAG_XFAIL verdict remapping. */
 test_result_t virtio_apply_xfail(const struct test_entry *t, test_result_t r);

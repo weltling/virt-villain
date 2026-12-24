@@ -34,6 +34,21 @@ void virtio_list_tests_tsv(FILE *out)
     }
 }
 
+bool virtio_list_option(const char *option, void (*pretty)(void))
+{
+    if (strcmp(option, "--list") == 0) {
+        if (pretty)
+            pretty();
+        else
+            virtio_list_tests_tsv(stdout);
+    } else if (strcmp(option, "--list-tsv") == 0) {
+        virtio_list_tests_tsv(stdout);
+    } else {
+        return false;
+    }
+    return true;
+}
+
 test_result_t virtio_apply_xfail(const struct test_entry *t, test_result_t r)
 {
     if (!(t->flags & TEST_FLAG_XFAIL))

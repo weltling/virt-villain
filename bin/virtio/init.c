@@ -166,15 +166,8 @@ int main(int argc, char **argv)
         return 0;
     }
 
-    /* Handle --list when run on the host */
-    if (argc > 1 && strcmp(argv[1], "--list") == 0) {
-        list_tests();
+    if (argc > 1 && virtio_list_option(argv[1], list_tests))
         return 0;
-    }
-    if (argc > 1 && strcmp(argv[1], "--list-tsv") == 0) {
-        virtio_list_tests_tsv(stdout);
-        return 0;
-    }
 
     /* Refuse to run tests unless we are PID 1 (inside a VM) */
     if (!rig_guest_is_init()) {
