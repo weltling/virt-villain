@@ -140,10 +140,11 @@ def main(argv=None):
     if args.output and args.format == "text":
         sys.exit("--output requires --format json or --format junit")
 
-    runner = args.runner
-    if not os.path.isfile(runner) or not os.access(runner, os.X_OK):
+    try:
+        runner = cli.executable_path(args.runner)
+    except argparse.ArgumentTypeError:
         sys.exit(
-            f"Oracle runner not found or not executable: {runner}\n"
+            f"Oracle runner not found or not executable: {args.runner}\n"
             "Build it with 'make virtio-oracle'.")
 
     all_tests, test_info, _meta = read_catalog(runner)
@@ -156,7 +157,9 @@ def main(argv=None):
     oracle_path = args.oracle or os.environ.get("LEAN_VIRTIO_ORACLE")
     if not oracle_path:
         sys.exit("Pass --oracle PATH or set LEAN_VIRTIO_ORACLE.")
-    if not os.path.isfile(oracle_path) or not os.access(oracle_path, os.X_OK):
+    try:
+        oracle_path = cli.executable_path(oracle_path)
+    except argparse.ArgumentTypeError:
         sys.exit(f"Oracle binary not found or not executable: {oracle_path}")
 
     if args.tests:

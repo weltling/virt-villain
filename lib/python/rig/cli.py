@@ -3,6 +3,8 @@
 
 import argparse
 import fnmatch
+import os
+from pathlib import Path
 import re
 import sys
 
@@ -14,6 +16,14 @@ class ShortFirstHelpFormatter(argparse.RawDescriptionHelpFormatter):
         default = self._get_default_metavar_for_optional(action)
         args_string = self._format_args(action, default)
         return ", ".join(action.option_strings) + " " + args_string
+
+
+def executable_path(value):
+    """Validate a file path without looking it up on PATH."""
+    path = Path(value).absolute()
+    if not path.is_file() or not os.access(path, os.X_OK):
+        raise argparse.ArgumentTypeError(f"Not an executable file: {value}")
+    return str(path)
 
 
 def add_test_ids(parser):

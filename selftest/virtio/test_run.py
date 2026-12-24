@@ -73,7 +73,7 @@ def setup():
     RUN_MOD = _load_run_module()
 
 
-def run_runner(*args):
+def run_runner(*args, cwd=ROOT_DIR):
     """Run the test runner with mock VMM."""
     cmd = [
         sys.executable, RUN, "virtio",
@@ -85,7 +85,7 @@ def run_runner(*args):
     env = dict(os.environ)
     env["VV_ALLOW_UNKNOWN_TESTS"] = "1"
     result = subprocess.run(cmd, capture_output=True, text=True,
-                            cwd=ROOT_DIR, env=env)
+                            cwd=cwd, env=env)
     return result
 
 
@@ -603,7 +603,11 @@ def test_artifact_paths():
         missing = os.path.join(directory, "missing")
         result = run_runner("--init", missing, "PASS")
         assert result.returncode != 0
-        assert "not an executable init binary" in result.stderr
+        assert "Not an executable file" in result.stderr
+        result = run_runner("--runner", "init", "--initramfs", archive,
+                            "-v", cwd=directory)
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert "Custom case" in result.stdout
         result = run_runner("--initramfs", missing, "PASS")
         assert result.returncode != 0
         assert "--initramfs" in result.stderr

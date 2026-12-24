@@ -538,7 +538,7 @@ def main(argv=None):
                        help="Local UEFI firmware for --boot uefi")
     g_vmm.add_argument("--esp", metavar="PATH",
                        help="EFI bootloader tree for --boot uefi")
-    g_vmm.add_argument("--init", default=None, metavar="PATH",
+    g_vmm.add_argument("--runner", "--init", type=cli.executable_path, metavar="PATH",
                        help="Host executable for test discovery "
                             "(default: target/virtio/init)")
     g_vmm.add_argument("--initramfs", default=INITRAMFS, metavar="PATH",
@@ -632,10 +632,7 @@ def main(argv=None):
                          default=argparse.SUPPRESS,
                          help="Show this help message and exit")
     args = parser.parse_args(argv)
-    if args.init is not None:
-        if not os.path.isfile(args.init) or not os.access(args.init, os.X_OK):
-            sys.exit(f"{args.init} is not an executable init binary")
-    print_banner(sys.stderr, init_binary=args.init or INIT_BINARY)
+    print_banner(sys.stderr, init_binary=args.runner or INIT_BINARY)
 
     _install_termination_as_interrupt()
 
@@ -754,8 +751,8 @@ def main(argv=None):
 
     if args.tests:
         tests = args.tests
-        if args.init is not None:
-            known, test_info, _test_meta = get_test_list(args.init)
+        if args.runner is not None:
+            known, test_info, _test_meta = get_test_list(args.runner)
         else:
             try:
                 known, test_info, _test_meta = get_test_list()
@@ -766,7 +763,7 @@ def main(argv=None):
             if unknown:
                 sys.exit(f"Unknown test name(s): {', '.join(unknown)}")
     else:
-        tests, test_info, _test_meta = get_test_list(args.init or INIT_BINARY)
+        tests, test_info, _test_meta = get_test_list(args.runner or INIT_BINARY)
 
     tests = filter_tests(tests, args.include, args.exclude,
                          args.dirs, args.exclude_dir)
