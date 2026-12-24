@@ -15,7 +15,7 @@ import threading
 import time
 from typing import Optional
 import uuid
-from rig import execution, process, reporting
+from rig import execution, process, reporting, target
 from rig.artifacts import sha256
 from rig.build import BuildSpec
 from rig.cli import add_test_ids, canonicalize_tests, executable, positive_int, positive_seconds
@@ -82,6 +82,10 @@ class Appliance:
 
     def unsupported_tests(self):
         """Return known unavailable IDs mapped to (catalog entry, skip reason)."""
+        return {}
+
+    def requirements(self):
+        """Return the rig.target.Needs of catalog tests that do not run everywhere."""
         return {}
 
     def add_arguments(self, parser):
@@ -695,7 +699,10 @@ def parse_args(appliance, argv):
     if args.list and args.build:
         parser.error(f"{list_option} cannot be combined with --build")
     args.unsupported = appliance.unsupported_tests()
-    _, unknown = canonicalize_tests(args.tests, args.unsupported)
+    detected = target.detect(getattr(args, "vmm", None))
+    reasons = {name: needs.unmet(detected) for name, needs in appliance.requirements().items()}
+    args.unfit = {name: reason for name, reason in reasons.items() if reason}
+    _, unknown = canonicalize_tests(args.tests, {**args.unsupported, **args.unfit})
     args.skip_only = bool(args.tests) and not unknown
     executes = not args.list and not args.skip_only
     provided = {option.split("=", 1)[0] for option in argv}
@@ -759,14 +766,19 @@ def run(appliance, argv):
         return 0
     if args.build and not args.skip_only:
         appliance.build_spec.context(args.build_dir).build(["initramfs"])
-    tests = include_unsupported({} if args.skip_only else catalog(args.binary, metadata=True))
+    if not args.skip_only:
+        tests = catalog(args.binary, metadata=True)
+    else:
+        tests = _catalog_info(appliance.list_tests(args.binary)) if args.unfit else {}
+    tests = include_unsupported(tests)
     args.tests, unknown = canonicalize_tests(args.tests, tests)
     if unknown or len(set(args.tests)) != len(args.tests):
         raise RuntimeError("Unknown or duplicate test selection; use --list")
     if not args.skip_only:
         appliance.preflight(args)
     return launch(appliance, args, args.tests or list(tests), tests,
-                  skip_reasons={name: reason for name, (_, reason) in args.unsupported.items()})
+                  skip_reasons={**{name: reason for name, (_, reason) in args.unsupported.items()},
+                                **args.unfit})
 
 
 def main(appliance, argv=None):

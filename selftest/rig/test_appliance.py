@@ -23,6 +23,7 @@ from unittest.mock import Mock, patch
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "lib/python"))
 from rig import appliance, artifacts, execution, initramfs, reporting, vmm  # noqa: E402
+from rig.target import Needs  # noqa: E402
 
 IDENTITY = {"tag": "ex", "protocol_prefix": "EX"}
 
@@ -1541,6 +1542,46 @@ class HumanOutputTests(unittest.TestCase):
                     with contextlib.redirect_stdout(io.StringIO()) as captured:
                         self.assertEqual(appliance.launch(suite, args, selected), status)
                     self.assertIn("[SKIP]", captured.getvalue())
+
+    def test_tests_that_do_not_fit_the_target_are_skipped_without_a_launch(self):
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            image = root / "image"
+            image.write_bytes(b"image")
+            launched = []
+
+            class ExampleSuite(appliance.Appliance):
+                def add_arguments(self, parser):
+                    parser.add_argument("--vmm")
+
+                def list_tests(self, binary):
+                    return {"EX001": "fits", "EX002": "needs another VMM"}
+
+                def requirements(self):
+                    return {"EX002": Needs(vmm=("qemu",))}
+
+                def build_command(self, args, selected, token):
+                    launched.extend(selected)
+                    text = output().replace("token", token).replace("EX001", selected[0])
+                    return [sys.executable, "-c", f"print({text!r}, end='')"]
+
+            suite = ExampleSuite("example", "example-v1", root / "init", image, **IDENTITY)
+            tests = {name: (info, "", "") for name, info in suite.list_tests(None).items()}
+            kernel = ["--kernel", str(image)]
+            for index, (binary, options, names, status, boots, skipped) in enumerate((
+                    ("/vmm/openvmm", kernel, [], 0, ["EX001"], True),
+                    ("/vmm/openvmm", [], ["ex002"], 2, [], True),
+                    ("/vmm/qemu-system-x86_64", kernel, [], 0, ["EX001", "EX002"], False),
+                    ("/vmm/renamed", kernel, ["EX002"], 0, ["EX002"], False))):
+                with self.subTest(binary=binary, names=names):
+                    launched.clear()
+                    with patch.object(appliance, "catalog", return_value=tests), \
+                         contextlib.redirect_stdout(io.StringIO()) as captured:
+                        result = appliance.main(suite, [
+                            "--vmm", binary, "--output", str(root / str(index)), *options, *names])
+                    self.assertEqual(result, status, captured.getvalue())
+                    self.assertEqual(launched, boots)
+                    self.assertEqual("EX002: requires qemu" in captured.getvalue(), skipped)
 
     def test_specification_columns_are_aligned_across_tests_and_repetitions(self):
         info = {
