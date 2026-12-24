@@ -51,6 +51,8 @@
 #define INVALID_CODE 2
 #define INVALID_INPUT 3
 #define INVALID_ALIGNMENT 4
+/* No x64 GPA space extends beyond 52 bits. */
+#define GPA_LIMIT (UINT64_C(1) << 52)
 #define APIC_BASE UINT32_C(0xfee00000)
 #define APIC_TPR UINT32_C(0x80)
 #define APIC_EOI UINT32_C(0xb0)
@@ -729,6 +731,9 @@ static void guest_state(uint32_t vp)
         list[1] = FLUSH_VA + TLFS_STATE_PAGE;
         CHECK(hypercall(CALL_FLUSH_LIST | CALL_REPS(2), address, 0) & 0xffff,
               INVALID_ALIGNMENT, ==);
+    } else if (data->scenario == TLFS_INPUT_GPA_RANGE) {
+        ENABLE_HYPERCALLS();
+        CHECK(hypercall(CALL_FLUSH_SPACE, GPA_LIMIT, 0) & 0xffff, INVALID_ALIGNMENT, ==);
     } else {
         goto done;
     }
@@ -970,6 +975,7 @@ test_result_t tlfs_run_state(enum tlfs_state_case scenario)
     case TLFS_INPUT_VARIABLE_HEADER:
     case TLFS_INPUT_ALIGNMENT:
     case TLFS_INPUT_PAGE_SPAN:
+    case TLFS_INPUT_GPA_RANGE:
         setup.privileges = TLFS_HV_ACCESS_HYPERCALL;
         setup.hypercalls = TLFS_CALL_FLUSH;
         break;
