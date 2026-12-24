@@ -40,6 +40,8 @@ static test_result_t test_blk_write_then_flush(struct virtio_dev *dev,
     return vv_kick_and_wait(dev, vr, 0, VV_TIMEOUT_MS);
 }
 
-REGISTER_TEST(B0121, VIRTIO_PCI_DEVICE_BLK, test_blk_write_then_flush,
+REGISTER_TEST_REQUIRES(B0121, VIRTIO_PCI_DEVICE_BLK,
+              test_blk_write_then_flush,
               "Write followed by flush",
-              VIRTIO_SPEC_V1_2, "5.2.6.1");
+              VIRTIO_SPEC_V1_2, "5.2.6.1",
+              1ULL << VIRTIO_BLK_F_FLUSH, 0);
