@@ -25,6 +25,7 @@ static test_result_t test_blk_flush(struct virtio_dev *dev,
     return vv_submit_and_wait(dev, vr, 0);
 }
 
-REGISTER_TEST(B0117, VIRTIO_PCI_DEVICE_BLK, test_blk_flush,
+REGISTER_TEST_REQUIRES(B0117, VIRTIO_PCI_DEVICE_BLK, test_blk_flush,
               "Flush (write barrier) request",
-              VIRTIO_SPEC_V1_2, "5.2.6.1");
+              VIRTIO_SPEC_V1_2, "5.2.6.1",
+              1ULL << VIRTIO_BLK_F_FLUSH, 0);
