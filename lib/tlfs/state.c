@@ -719,6 +719,16 @@ static void guest_state(uint32_t vp)
         ENABLE_HYPERCALLS();
         flush_header(SCRATCH(1) + 4);
         CHECK(hypercall(CALL_FLUSH_SPACE, SCRATCH(1) + 4, 0) & 0xffff, INVALID_ALIGNMENT, ==);
+    } else if (data->scenario == TLFS_INPUT_PAGE_SPAN) {
+        /* The header and the first GVA end the page. The second GVA starts the next page. */
+        uint64_t address = SCRATCH(2) - 32;
+        volatile uint64_t *list = (void *)(uintptr_t)(address + 24);
+        ENABLE_HYPERCALLS();
+        flush_header(address);
+        list[0] = FLUSH_VA;
+        list[1] = FLUSH_VA + TLFS_STATE_PAGE;
+        CHECK(hypercall(CALL_FLUSH_LIST | CALL_REPS(2), address, 0) & 0xffff,
+              INVALID_ALIGNMENT, ==);
     } else {
         goto done;
     }
@@ -959,6 +969,7 @@ test_result_t tlfs_run_state(enum tlfs_state_case scenario)
     case TLFS_INPUT_RESUME:
     case TLFS_INPUT_VARIABLE_HEADER:
     case TLFS_INPUT_ALIGNMENT:
+    case TLFS_INPUT_PAGE_SPAN:
         setup.privileges = TLFS_HV_ACCESS_HYPERCALL;
         setup.hypercalls = TLFS_CALL_FLUSH;
         break;
