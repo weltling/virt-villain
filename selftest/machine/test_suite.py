@@ -12,6 +12,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
+from rig import target
 from rig.appliance import source_catalog
 from machine import host, suite
 from machine.suite import ROOT, launch_command
@@ -30,7 +31,7 @@ class LaunchTests(unittest.TestCase):
 
     def assert_cmdline(self, command):
         cmdline = next(word for word in command if "rdinit=/init" in word).split()
-        console = "ttyAMA0" if suite.machine_arch() == "aarch64" else "ttyS0"
+        console = "ttyAMA0" if suite.host_arch() == "aarch64" else "ttyS0"
         for option in ("machine.shutdown=host", "machine.run=token-1-PCIE0002",
                        "machine.tests=PCIE0002", f"console={console},115200"):
             self.assertIn(option, cmdline)
@@ -54,7 +55,7 @@ class LaunchTests(unittest.TestCase):
         self.assertEqual(command[command.index("--guest-shutdown-action") + 1], "exit")
 
     def test_qemu_uses_q35_with_root_ports(self):
-        with patch.object(suite.platform, "machine", return_value="x86_64"):
+        with patch.object(target.platform, "machine", return_value="x86_64"):
             command = self.launch("/usr/bin/qemu-system-x86_64")
             self.assert_cmdline(command)
         self.assertEqual(command[command.index("-M") + 1], "q35")
@@ -63,26 +64,26 @@ class LaunchTests(unittest.TestCase):
         self.assertIn("virtio-rng-pci,bus=rp0,romfile=/work/rom.bin", command)
 
     def test_arm64_cloud_hypervisor_uses_pl011_console(self):
-        with patch.object(suite.platform, "machine", return_value="aarch64"):
+        with patch.object(target.platform, "machine", return_value="aarch64"):
             command = self.launch("/vmm/cloud-hypervisor")
         cmdline = next(word for word in command if "rdinit=/init" in word)
         self.assertIn("console=ttyAMA0,115200", cmdline)
 
     def test_only_arm64_guests_prefer_acpi_over_a_device_tree(self):
         for arch, expected in (("aarch64", True), ("x86_64", False)):
-            with patch.object(suite.platform, "machine", return_value=arch):
+            with patch.object(target.platform, "machine", return_value=arch):
                 command = self.launch("/vmm/cloud-hypervisor")
             cmdline = next(word for word in command if "rdinit=/init" in word).split()
             self.assertEqual("acpi=on" in cmdline, expected)
 
     def test_arm64_openvmm_uses_pl011_console(self):
-        with patch.object(suite.platform, "machine", return_value="aarch64"):
+        with patch.object(target.platform, "machine", return_value="aarch64"):
             command = self.launch("/vmm/openvmm")
         cmdline = next(word for word in command if "rdinit=/init" in word)
         self.assertIn("console=ttyAMA0,115200", cmdline)
 
     def test_arm64_qemu_exposes_acpi_with_firmware(self):
-        with patch.object(suite.platform, "machine", return_value="aarch64"):
+        with patch.object(target.platform, "machine", return_value="aarch64"):
             command = self.launch("/usr/bin/qemu-system-aarch64", firmware=Path("/guest/efi.fd"))
             self.assert_cmdline(command)
         self.assertEqual(command[command.index("-M") + 1], "virt,acpi=on,gic-version=host")
@@ -111,7 +112,7 @@ class ExecuteTests(unittest.TestCase):
 
     def test_qemu_rom_exists_before_the_vmm_replaces_the_launcher(self):
         with tempfile.TemporaryDirectory() as work, \
-             patch.object(suite.platform, "machine", return_value="x86_64"), \
+             patch.object(target.platform, "machine", return_value="x86_64"), \
              patch.object(suite.os, "execvp", side_effect=SystemExit(0)), patch("sys.stdout"):
             with self.assertRaises(SystemExit):
                 suite.create().execute(self.arguments("/usr/bin/qemu-system-x86_64", work))
@@ -134,7 +135,7 @@ class ExecuteTests(unittest.TestCase):
     def test_arm64_qemu_preflight_requires_firmware(self):
         args = SimpleNamespace(vmm="/usr/bin/qemu-system-aarch64", firmware=None,
                                kernel=Path("/guest/Image"), initramfs=Path("/guest/initramfs"))
-        with patch.object(suite, "machine_arch", return_value="aarch64"), \
+        with patch.object(suite, "host_arch", return_value="aarch64"), \
              patch.object(suite, "executable"), \
              patch.object(suite, "QEMU_ARM64_FIRMWARE", ()), \
              self.assertRaisesRegex(RuntimeError, "needs UEFI firmware to expose ACPI"):
@@ -146,7 +147,7 @@ class ExecuteTests(unittest.TestCase):
             vmm="/usr/bin/qemu-system-aarch64", firmware=firmware, kernel=Path("/guest/Image"),
             initramfs=Path("/guest/initramfs"), workspace=Path("/work"))
         machine = suite.create()
-        with patch.object(suite, "machine_arch", return_value="aarch64"), \
+        with patch.object(suite, "host_arch", return_value="aarch64"), \
              patch.object(suite, "executable"), \
              patch.object(suite, "check_files", return_value=[]) as check:
             machine.preflight(args)
@@ -163,7 +164,7 @@ class SidecarTests(unittest.TestCase):
                      "/guest/initramfs", "--workspace", str(work), "--run-id", "token",
                      "--tests", "PCIE0099"]
         with patch.object(suite, "find_sidecar", return_value=str(path)), \
-             patch.object(suite.platform, "machine", return_value="x86_64"), \
+             patch.object(target.platform, "machine", return_value="x86_64"), \
              patch.object(suite.os, "execvp", side_effect=SystemExit(0)) as execvp, \
              patch.object(suite, "supervise", return_value=0) as supervise, \
              patch("sys.stdout"), patch("sys.stderr"), self.assertRaises(SystemExit):
@@ -251,7 +252,7 @@ class SidecarTests(unittest.TestCase):
 
     def test_a_restarting_vm_ends_only_with_a_power_off(self):
         for binary in ("/usr/bin/qemu-system-x86_64", "/vmm/openvmm"):
-            with patch.object(suite.platform, "machine", return_value="x86_64"):
+            with patch.object(target.platform, "machine", return_value="x86_64"):
                 command = launch_command(binary, Path("/guest/bzImage"), Path("/guest/initramfs"),
                                          Path("/work"), "token", ["PCIE0099"])
             command = host.restarting_launch(command, suite.backend(binary).name)
@@ -284,7 +285,7 @@ class CatalogTests(unittest.TestCase):
             "variables": {},
             "build_kernel": lambda self, arguments, **options: (arguments, options),
         })()
-        with patch.object(suite, "machine_arch", return_value="aarch64"):
+        with patch.object(suite, "host_arch", return_value="aarch64"):
             arguments, options = suite.machine_kernel(context)
         self.assertIn("aarch64", arguments)
         self.assertEqual(options, {"expected_arch": "aarch64", "image": "Image"})

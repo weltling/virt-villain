@@ -4,7 +4,6 @@
 import argparse
 import os
 from pathlib import Path
-import platform
 import shlex
 import shutil
 import signal
@@ -19,6 +18,7 @@ from rig.build import BuildSpec
 from rig.formats import (
     check_files, validate_arm64_image, validate_bzimage, validate_firmware, validate_initramfs,
 )
+from rig.target import host_arch
 from rig.vmm import CloudHypervisor, LaunchConfig, OpenVmm, Qemu, detect
 from . import PROTOCOL_PREFIX, TAG
 
@@ -39,13 +39,8 @@ def tests(root):
     return sorted((root / "tests/machine").glob("*/*.c"))
 
 
-def machine_arch():
-    arch = platform.machine()
-    return "aarch64" if arch == "arm64" else arch
-
-
 def machine_kernel(context):
-    arch = machine_arch()
+    arch = host_arch()
     if arch not in ("x86_64", "aarch64"):
         raise RuntimeError(f"The machine suite does not support {arch} guests")
     variables = context.variables
@@ -85,7 +80,7 @@ class MachineQemu(Qemu):
     def build_launch_cmd(self, config, *, firmware=None):
         machine = "q35"
         platform_args = ()
-        if machine_arch() == "aarch64":
+        if host_arch() == "aarch64":
             if firmware is None:
                 raise ValueError("Machine on QEMU ARM64 requires UEFI firmware for ACPI")
             machine = "virt,acpi=on,gic-version=host"
@@ -105,7 +100,7 @@ def backend(binary):
 
 
 def cmdline(run_id, selected, parameters=""):
-    arm64 = machine_arch() == "aarch64"
+    arm64 = host_arch() == "aarch64"
     console = "ttyAMA0,115200" if arm64 else "ttyS0,115200"
     # ARM64 Linux otherwise uses the device tree that a VMM passes along with ACPI.
     acpi = " acpi=on" if arm64 else ""
@@ -280,7 +275,7 @@ class Machine(Appliance):
                               definitions=[ROOT / "include/machine/spec.h"])
 
     def preflight(self, args):
-        arch = machine_arch()
+        arch = host_arch()
         if arch not in ("x86_64", "aarch64"):
             raise RuntimeError(f"The machine suite does not support {arch} guests")
         executable(args.vmm)
