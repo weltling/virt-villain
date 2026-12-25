@@ -1,10 +1,11 @@
 /* SPDX-License-Identifier: Apache-2.0 */
+#include <errno.h>
 #include <string.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
 
 #include "tlfs/mshv.h"
-#include "tlfs/state.h"
+#include "tlfs/program.h"
 
 int tlfs_preflight(void)
 {
@@ -160,6 +161,107 @@ static test_result_t run_state_vp(void *context, unsigned index, unsigned *port,
     return TEST_PASS;
 }
 
+/* Hyper-V calls that place a message or an event flag directly in the SynIC of a child VP. */
+#define CALL_SIGNAL_EVENT_DIRECT 0x00c0
+#define CALL_POST_MESSAGE_DIRECT 0x00c1
+
+struct program_context {
+    int partition, vps[TLFS_STATE_VPS];
+    void *memory;
+};
+
+static test_result_t serve_program(struct program_context *program, unsigned vp, uint8_t service)
+{
+    struct tlfs_state_data *data =
+        (void *)((uint8_t *)program->memory + TLFS_STATE_DATA - TLFS_STATE_BASE);
+    struct {
+        uint64_t partition;
+        uint32_t vp;
+        uint8_t vtl, padding[3];
+        uint32_t sint;
+        uint8_t message[256];
+        uint32_t padding2;
+    } __attribute__((packed)) message = {
+        .vp = vp, .sint = (uint32_t)data->shared[SHARED_HOST],
+    };
+    struct {
+        uint64_t partition;
+        uint32_t vp;
+        uint8_t vtl, sint;
+        uint16_t flag;
+    } __attribute__((packed)) event = {
+        .vp = vp, .sint = (uint8_t)data->shared[SHARED_HOST], .flag = HOST_EVENT_FLAG,
+    };
+    uint64_t output[1] = {0};
+    struct mshv_root_hvcall call = {
+        .code = CALL_POST_MESSAGE_DIRECT, .in_sz = sizeof(message),
+        .in_ptr = (uintptr_t)&message,
+    };
+    if (service == TLFS_HOST_SIGNAL_EVENT) {
+        call = (struct mshv_root_hvcall){
+            .code = CALL_SIGNAL_EVENT_DIRECT, .in_sz = sizeof(event), .out_sz = sizeof(output),
+            .in_ptr = (uintptr_t)&event, .out_ptr = (uintptr_t)output,
+        };
+    } else if (service == TLFS_HOST_POST_MESSAGE) {
+        const uint32_t type = HOST_MESSAGE_TYPE;
+        const uint64_t port = HOST_MESSAGE_PORT;
+        memcpy(message.message, &type, sizeof(type));
+        message.message[4] = 240;
+        memcpy(message.message + 8, &port, sizeof(port));
+        for (unsigned i = 16; i < sizeof(message.message); ++i)
+            message.message[i] = (uint8_t)i;
+    } else {
+        TINFRA("unexpected TLFS program service %u", service);
+    }
+    if (ioctl(program->partition, MSHV_ROOT_HVCALL, &call) != 0 && !call.status) {
+        perror("MSHV_ROOT_HVCALL");
+        return TEST_INFRA;
+    }
+    data->shared[SHARED_HOST_RESULT] = call.status;
+    return TEST_PASS;
+}
+
+static test_result_t run_program_vp(void *context, unsigned index, unsigned *port, uint8_t *value)
+{
+    struct program_context *program = context;
+    int vp = program->vps[index];
+    while (!tlfs_stopping()) {
+        struct mshv_run_vp run = {0};
+        if (ioctl(vp, MSHV_RUN_VP, &run) != 0) {
+            if (errno == EINTR || errno == EAGAIN)
+                continue;
+            perror("MSHV_RUN_VP");
+            return TEST_INFRA;
+        }
+        struct hv_message message;
+        memcpy(&message, run.msg_buf, sizeof(message));
+        struct hv_x64_io_port_intercept_message io;
+        if (message.header.message_type != HVMSG_X64_IO_PORT_INTERCEPT ||
+            message.header.payload_size < sizeof(io) ||
+            message.header.payload_size > sizeof(message.payload)) {
+            printf("tlfs-fail VP%u stopped with Hyper-V message=0x%x payload=%u\n", index,
+                   message.header.message_type, message.header.payload_size);
+            return TEST_FAIL;
+        }
+        memcpy(&io, message.payload, sizeof(io));
+        if (io.header.intercept_access_type != HV_INTERCEPT_ACCESS_WRITE ||
+            (io.access_info & 0x1f) != 1)
+            TFAIL("unexpected TLFS program I/O intercept: port=0x%x", io.port_number);
+        *port = io.port_number;
+        *value = (uint8_t)io.rax;
+        if (*port != TLFS_STATE_HOST_PORT)
+            return TEST_PASS;
+        const struct hv_register_assoc rip = {
+            .name = MSHV_RIP,
+            .value.reg64 = io.header.rip + (io.header.instruction_length_cr8 & 0xf),
+        };
+        if (serve_program(program, index, *value) != TEST_PASS ||
+            mshv_set_registers(vp, index, &rip, 1) != TEST_PASS)
+            return TEST_INFRA;
+    }
+    return TEST_INFRA;
+}
+
 static uint64_t synthetic_features(const struct tlfs_state_setup *setup)
 {
     const struct {
@@ -174,13 +276,20 @@ static uint64_t synthetic_features(const struct tlfs_state_setup *setup)
         {TLFS_HV_ACCESS_HYPERCALL, MSHV_HV_FEATURE_HYPERCALL_REGS},
         {TLFS_ACCESS_TSC_PAGE, MSHV_HV_FEATURE_REFERENCE_TSC},
         {TLFS_ACCESS_GUEST_IDLE, MSHV_HV_FEATURE_GUEST_IDLE},
+        {TLFS_ACCESS_FREQUENCY, MSHV_HV_FEATURE_FREQUENCY_REGS},
     };
     uint64_t synthetic = MSHV_TLFS_BASIC_FEATURES;
+    if (setup->withheld & TLFS_HV_ACCESS_VP_INDEX)
+        synthetic &= ~MSHV_HV_FEATURE_VP_INDEX;
     for (unsigned i = 0; i < sizeof(privileges) / sizeof(*privileges); ++i)
         if (setup->privileges & privileges[i].privilege)
             synthetic |= privileges[i].feature;
     if (setup->features & TLFS_FEATURE_DIRECT_TIMERS)
         synthetic |= MSHV_HV_FEATURE_DIRECT_TIMERS;
+    if (setup->features & TLFS_FEATURE_XMM_OUTPUT)
+        synthetic |= MSHV_HV_FEATURE_FAST_HYPERCALL_OUTPUT;
+    if (setup->call_privileges & TLFS_ACCESS_START_VP)
+        synthetic |= MSHV_HV_FEATURE_START_VP;
     if (setup->hypercalls & TLFS_CALL_FLUSH)
         synthetic |= MSHV_HV_FEATURE_FLUSH_HYPERCALLS;
     if (setup->hypercalls & TLFS_CALL_SPIN_WAIT)
@@ -202,6 +311,8 @@ test_result_t tlfs_execute_state(const struct tlfs_state_setup *setup)
     int mapped = 0;
     test_result_t result = TEST_INFRA;
     mshv_init_context(&fixture);
+    if (setup->connection)
+        TSKIP("MSHV offers no port for messages and events from a child partition");
     uint64_t flags = setup->lapic ? 1U << MSHV_PT_BIT_LAPIC : MSHV_PARTITION_FLAGS_NONE;
     if (mshv_create_configured(&fixture, flags, synthetic_features(setup)) != TEST_PASS)
         goto out;
@@ -230,7 +341,7 @@ test_result_t tlfs_execute_state(const struct tlfs_state_setup *setup)
                           "map TLFS state guest RAM", 0) != TEST_PASS)
         goto out;
     mapped = 1;
-    for (unsigned port = TLFS_EXIT_PORT; port <= TLFS_STATE_YIELD_PORT; ++port) {
+    for (unsigned port = TLFS_EXIT_PORT; port <= TLFS_STATE_HOST_PORT; ++port) {
         struct mshv_install_intercept intercept = {
             .access_type_mask = HV_INTERCEPT_ACCESS_MASK_READ | HV_INTERCEPT_ACCESS_MASK_WRITE,
             .intercept_type = HV_INTERCEPT_TYPE_X64_IO_PORT,
@@ -240,10 +351,18 @@ test_result_t tlfs_execute_state(const struct tlfs_state_setup *setup)
                               "install TLFS state I/O intercept", 0) != TEST_PASS)
             goto out;
     }
-    for (unsigned i = 0; i < setup->vps; ++i)
+    /* A VP with a local APIC stays in the wait for SIPI state until the guest starts it. */
+    for (unsigned i = 0; i < (setup->startup ? 1 : setup->vps); ++i)
         if (start_state_vp(vps[i], i, i != 0 && setup->lapic, &entry[i]) != TEST_PASS)
             goto out;
-    result = tlfs_schedule_state(memory, setup->vps, run_state_vp, vps);
+    if (setup->scenario == TLFS_PROGRAM) {
+        struct program_context program = {
+            .partition = fixture.partition, .vps = {vps[0], vps[1]}, .memory = memory,
+        };
+        result = tlfs_schedule_program(memory, setup, run_program_vp, &program);
+    } else {
+        result = tlfs_schedule_state(memory, setup->vps, run_state_vp, vps);
+    }
 out:
     if (mshv_close(&vps[1], "cleanup state VP1") != TEST_PASS)
         result = TEST_INFRA;
