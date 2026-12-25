@@ -18,6 +18,9 @@
 #define MACHINE_8254 "Intel-8254"
 #define MACHINE_PC16550D "TI-PC16550D"
 #define MACHINE_MC146818A "Motorola-MC146818A"
+/* Intel SDM order numbers 325383 and 325384, revision 093 */
+#define MACHINE_SDM_2 "Intel-SDM-2"
+#define MACHINE_SDM_3 "Intel-SDM-3"
 /* Arm PrimeCell technical reference manuals */
 #define MACHINE_PL011 "Arm-DDI0183"
 #define MACHINE_PL031 "Arm-DDI0224"

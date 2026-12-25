@@ -12,6 +12,9 @@
 #include "machine/aml.h"
 #include "machine/pci.h"
 #include "machine/device.h"
+#if defined(__x86_64__)
+#include "machine/emu.h"
+#endif
 #include "machine/resource.h"
 #include "../../tests/machine/primecell/pl0005_uart.c"
 
@@ -255,6 +258,42 @@ static void uart_overrun_status(void)
     assert(failures == 2);
 }
 
+/* RAM stands for the device, so an instruction matches unless the operand is wrong. */
+static void emulation_checks(void)
+{
+#if defined(__x86_64__)
+    char error[256];
+    struct emu_device device;
+    struct emu_outcome reference;
+    assert(emu_open_ram(&device, error, sizeof(error)) == 0);
+    assert(!EMU_CHECK(&device, &device.qword, 0, "add [rdi], rax"));
+    device.regs.rcx = 5;
+    assert(!EMU_CHECK(&device, &device.block, 1, "rep movsd"));
+    device.regs.rdi = (uintptr_t)device.guard;
+    struct emu_case fault = EMU_CASE(&device, &device.dword, 1, "nop; stosd");
+    assert(!emu_compare(&device, &fault, &reference));
+    assert(reference.exception == EMU_PAGE_FAULT && reference.pc == 1 &&
+           reference.address == (uintptr_t)device.guard);
+    device.regs.rdi = EMU_OPERAND;
+    assert(!EMU_CHECK(&device, &device.dword, 0,
+                      "pushfq; or dword ptr [rsp], 0x100; popfq; mov [rdi], eax; nop"));
+    /* A device that drops or changes bits differs in memory, registers and flags. */
+    struct emu_operand wrong = device.dword;
+    wrong.mask[0] = 0xffff;
+    assert(EMU_CHECK(&device, &wrong, 0, "mov [rdi], eax") == 1);
+    wrong = device.dword;
+    wrong.address = device.table + 0x100;
+    wrong.dwords = 0;
+    assert(EMU_CHECK(&device, &wrong, 0, "mov dword ptr [rdi], 1") == 0);
+    *(volatile uint32_t *)wrong.address = 0x80000000;
+    memset(wrong.mirror, 0, 4);
+    assert(EMU_CHECK(&device, &wrong, 0, "mov ecx, [rdi]") == 1);
+    assert(EMU_CHECK(&device, &wrong, 0, "cmp dword ptr [rdi], 0") == 1);
+    assert(EMU_CHECK_FLAGS(&device, &wrong, 0, EMU_ZF | EMU_SF | EMU_PF,
+                           "test dword ptr [rdi], -1") == 0);
+#endif
+}
+
 int main(void)
 {
     char path[] = "/tmp/machine-iomem-XXXXXX";
@@ -269,6 +308,7 @@ int main(void)
     fixed_ports_and_ids();
     debugger_arguments();
     uart_overrun_status();
+    emulation_checks();
     const uint8_t table[] = {1, 2, 3, 0xfa};
     assert(machine_acpi_sum(table, sizeof(table)) == 0);
     assert(machine_acpi_sum(table, 3) == 6);

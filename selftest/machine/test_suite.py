@@ -2,6 +2,7 @@
 """Verify machine launch topologies, catalog rules and guest helpers."""
 
 import io
+import os
 from pathlib import Path
 import re
 import shutil
@@ -18,8 +19,9 @@ from machine import host, suite
 from machine.suite import ROOT, launch_command
 
 TESTS = sorted((ROOT / "tests/machine").glob("*/*.c"))
-PREFIXES = {"acpi": "ACPI", "fwcfg": "FWCFG", "ioapic": "IOAPIC", "legacy": "LEGACY",
-            "pci": "PCIE", "primecell": "PL", "pv": "PV", "smbios": "SMBIOS"}
+PREFIXES = {"acpi": "ACPI", "emu_x86": "EMUX", "fwcfg": "FWCFG",
+            "ioapic": "IOAPIC", "legacy": "LEGACY", "pci": "PCIE", "primecell": "PL",
+            "pv": "PV", "smbios": "SMBIOS"}
 DOCUMENTS = set(re.findall(r'^#define MACHINE_\w+ "([^"]+)"$',
                            (ROOT / "include/machine/spec.h").read_text(), re.MULTILINE))
 
@@ -281,9 +283,12 @@ class CatalogTests(unittest.TestCase):
                    for arch in ("x86_64", "aarch64")}
         self.assertEqual(skipped, {"x86_64": {"PL"}, "aarch64": {"IOAPIC", "LEGACY"}})
 
-    def test_build_compiles_every_test(self):
-        sources = suite.build(ROOT).sources(ROOT)
-        self.assertTrue(set(TESTS) <= set(sources))
+    def test_build_compiles_every_test_that_its_architecture_can_assemble(self):
+        for arch, other in (("x86_64", None), ("aarch64", "emu_x86")):
+            with self.subTest(arch=arch), patch.dict(os.environ, RIG_ARCH=arch):
+                sources = set(suite.build(ROOT).sources(ROOT))
+                self.assertEqual(set(TESTS) - sources,
+                                 {path for path in TESTS if path.parent.name == other})
 
     def test_arm64_kernel_build_selects_image_artifact(self):
         context = type("Context", (), {
@@ -312,8 +317,10 @@ class GuestHelperTests(unittest.TestCase):
     def test_guest_helpers_and_uart_overrun(self):
         sources = ["selftest/machine/test_guest.c", "lib/machine/pci.c", "lib/machine/acpi.c",
                    "lib/machine/acpidbg.c", "lib/machine/aml.c", "lib/machine/device.c",
-                   "lib/machine/resource.c", "lib/rig/pci.c", "lib/rig/pci_cap.c",
-                   "lib/rig/platform.c", "lib/rig/util.c"]
+                   "lib/machine/emu.c", "lib/machine/resource.c", "lib/rig/pci.c",
+                   "lib/rig/pci_cap.c", "lib/rig/platform.c", "lib/rig/util.c"]
+        sources += [helper for arch, helper in suite.INSTRUCTIONS.values()
+                    if arch == target.host_arch()]
         with tempfile.TemporaryDirectory() as work:
             binary = Path(work) / "test"
             subprocess.run(["cc", "-O2", "-Wall", "-Wextra", "-Werror", "-ffunction-sections",

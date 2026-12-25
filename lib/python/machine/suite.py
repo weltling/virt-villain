@@ -37,14 +37,26 @@ QEMU_ARM64_FIRMWARE = (
 
 # Directories whose tests need hardware of one architecture
 NEEDS = {
+    "emu_x86": Needs(arch=("x86_64",)),
     "ioapic": Needs(arch=("x86_64",)),
     "legacy": Needs(arch=("x86_64",)),
     "primecell": Needs(arch=("aarch64",)),
 }
 
 
+# Directories and helpers with instructions that only one architecture assembles
+INSTRUCTIONS = {
+    "emu_x86": ("x86_64", "lib/machine/emu_x86.c"),
+}
+
+
 def tests(root):
     return sorted((root / "tests/machine").glob("*/*.c"))
+
+
+def build_arch():
+    """Return the architecture that Make builds for, or that of the host."""
+    return os.environ.get("RIG_ARCH") or host_arch()
 
 
 def machine_kernel(context):
@@ -74,7 +86,12 @@ def build(root):
                  "lib/machine/sriov.c", "lib/machine/uart.c", "lib/rig/irq.c",
                  "lib/rig/pci.c", "lib/rig/pci_cap.c", "lib/rig/platform.c",
                  "lib/rig/util.c"]
-        return [*(root / name for name in names), *tests(root)]
+        others = {name for name, (arch, _) in INSTRUCTIONS.items() if arch != build_arch()}
+        for name, (_, helper) in INSTRUCTIONS.items():
+            if name not in others:
+                names += ["lib/machine/emu.c", helper]
+        return [*(root / name for name in names),
+                *(path for path in tests(root) if path.parent.name not in others)]
 
     return BuildSpec(root=root, sources=sources, target_subdir=Path("machine"), cc="gcc",
                      cppflags=lambda context: [f"-I{context.root / 'include'}",
