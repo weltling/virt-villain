@@ -172,12 +172,12 @@ def _verify_shared_image(output, expected):
 
 
 def prepare_image(cache, kernel, initramfs, firmware, cmdline, *, files, label, title,
-                  before_linux="", after_linux="", checks=()):
+                  before_linux="", after_linux="", checks=(), log=None):
     """Return a verified read only boot.img shared by every run with the same inputs.
 
     Images are keyed by the content of every input and the boot configuration.
     Concurrent callers build one image. A cached image is verified before reuse
-    and never rebuilt or replaced.
+    and never rebuilt or replaced. log captures the output of the image tools.
     """
     sources = {**files, KERNEL: kernel, INITRAMFS: initramfs}
     expected = {
@@ -198,7 +198,7 @@ def prepare_image(cache, kernel, initramfs, firmware, cmdline, *, files, label, 
                 prepared = Path(temporary) / "image"
                 build_image(prepared, kernel, initramfs, cmdline, firmware, files=files,
                             label=label, title=title, before_linux=before_linux,
-                            after_linux=after_linux, checks=checks)
+                            after_linux=after_linux, checks=checks, log=log)
                 if ({name: sha256(path) for name, path in sources.items()} != expected["files"]
                         or sha256(firmware) != expected["firmware_sha256"]):
                     raise RuntimeError("Boot inputs changed during shared image preparation")

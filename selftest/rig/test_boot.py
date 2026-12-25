@@ -329,7 +329,7 @@ class ImageTests(unittest.TestCase):
 class SharedImageTests(unittest.TestCase):
     @staticmethod
     def build_fixture(output, kernel, initramfs, cmdline, firmware, *, files, label, title,
-                      before_linux="", after_linux="", checks=()):
+                      before_linux="", after_linux="", checks=(), log=None):
         output.mkdir()
         disk = output / "boot.img"
         disk.write_bytes(b"shared boot disk fixture")
