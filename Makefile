@@ -18,8 +18,11 @@ KERNEL_ARGS ?=
 
 SELFTESTS += selftest-rig
 LINTS += lint-rig
+CLEANS += clean-rig
 HELP_LINES += "selftest-rig: Run Rig host tests" "lint-rig: Lint Rig Python"
 HELP_LINES += "appliance: Build an appliance with APPLIANCE_SRCS"
+HELP_LINES += "rig-nested: Build the init that runs a VMM in a nested system"
+HELP_LINES += "clean-rig: Remove generated Rig outputs"
 
 define rig_guest
 $(1): $(patsubst %.c,$(2)/%.o,$(3))
@@ -54,13 +57,23 @@ $(APPLIANCE_TARGET)/init: | appliance-check
 
 appliance: $(APPLIANCE_TARGET)/init
 
+NESTED_TARGET = $(TARGET)/rig/nested
+NESTED_SRCS = bin/rig/nested.c lib/rig/nested.c lib/rig/guest.c
+$(eval $(call rig_guest,$(NESTED_TARGET)/init,$(NESTED_TARGET)/obj,$(NESTED_SRCS),-I include))
+$(eval $(call rig_archive,$(NESTED_TARGET)/initramfs.cpio.gz,$(NESTED_TARGET)/init,$(NESTED_TARGET)/initramfs.cpio.gz))
+
+rig-nested: $(NESTED_TARGET)/initramfs.cpio.gz
+
+clean-rig:
+	$(Q)$(PYTHON) -m rig.clean "$(TARGET)/rig"
+
 selftest-rig:
 	$(Q)PYTHONPATH="$(CURDIR)/lib/python" python3 -m unittest discover -s selftest/rig -p 'test_*.py'
 
 lint-rig:
 	$(Q)flake8 run run-fuzz run-perf build-kernel lib/python/rig selftest/rig
 
-.PHONY: appliance appliance-check selftest-rig lint-rig
+.PHONY: appliance appliance-check rig-nested clean-rig selftest-rig lint-rig
 
 SELFTESTS += selftest-virtio
 LINTS += lint-virtio
@@ -273,7 +286,7 @@ clean-machine:
 
 ALL_ARCH_SUITES_x86_64 = mshv tlfs
 ALL_ARCH_SUITES_aarch64 =
-all: virtio $(ALL_ARCH_SUITES_$(RIG_ARCH)) machine
+all: virtio $(ALL_ARCH_SUITES_$(RIG_ARCH)) machine rig-nested
 selftest: $(SELFTESTS)
 lint: $(LINTS)
 clean: $(CLEANS)
