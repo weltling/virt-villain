@@ -37,11 +37,13 @@ from virtio.catalog import read_catalog
 from virtio.cli import add_block_io, add_disk_format, print_banner
 from rig.diagnostics import security_triage as _security_triage
 from rig.host import enable_sysconfigs
+from rig.nested import ENVIRONMENT as NESTED
 from rig.process import (
     install_termination_as_interrupt as _install_termination_as_interrupt,
     kill_all_processes as _kill_all_live_procs,
 )
 from rig.process import kill_process as _kill_proc  # noqa: F401
+from rig.sidecar import unreachable as _unreachable
 from virtio.vmm import CloudHypervisor  # noqa: F401
 from virtio.vmm import (
     DEFAULT_VMM_TRACE_FILE, Qemu, QemuMicrovm,
@@ -771,14 +773,25 @@ def main(argv=None):
         tests = supported_tests
 
     mmio_tests = [t for t in tests if t.startswith("M")]
-    skipped_mmio = []
+    not_run = []
     if mmio_tests and not backend.mmio_transport:
         reason = (
             f"MMIO transport is unavailable on the selected VMM {args.vmm}.")
         print(f"Note: skipping MMIO tests. {reason}", file=human)
         if not args.skip_unsupported:
-            skipped_mmio = [(name, "SKIP", reason) for name in mmio_tests]
+            not_run += [(name, "SKIP", reason) for name in mmio_tests]
         tests = [t for t in tests if not t.startswith("M")]
+
+    if os.environ.get(NESTED):
+        reachable = []
+        for name in tests:
+            path = _find_sidecar(name)
+            reason = _unreachable(_load_sidecar(path)) if path else None
+            if reason is None:
+                reachable.append(name)
+            elif not args.skip_unsupported:
+                not_run.append((name, "SKIP", reason))
+        tests = reachable
 
     if tests and kernel is None:
         try:
@@ -799,7 +812,7 @@ def main(argv=None):
         if not probe_ok:
             reason = f"MMIO guest boot probe failed for {args.vmm}."
             print(f"Note: skipping MMIO tests. {reason}", file=human)
-            skipped_mmio = [(name, "SKIP", reason) for name in mmio_tests]
+            not_run += [(name, "SKIP", reason) for name in mmio_tests]
             tests = [t for t in tests if not t.startswith("M")]
 
     # Probe VMM for available devices when --skip-unsupported is set.
@@ -911,16 +924,16 @@ def main(argv=None):
             print(f"Note: {skipped} test(s) skipped "
                   f"(device or feature not available)", file=human)
 
-    total_tests = len(tests) + len(skipped_mmio)
+    total_tests = len(tests) + len(not_run)
     print(f"Running {len(tests)} test(s) against {args.vmm} ({backend.name})\n",
           file=human)
 
     saved_term = _save_term()
     report = session.Session(
-        test_info, tests + [name for name, _, _ in skipped_mmio], tag=TAG,
+        test_info, tests + [name for name, _, _ in not_run], tag=TAG,
         triage=_security_triage, human=human, console=args.console, log_dir=args.log_dir,
         stream=human, lock=_print_lock)
-    for name, status, output in skipped_mmio:
+    for name, status, output in not_run:
         report.report(name, status, output)
 
     stopped = threading.Event()
@@ -964,7 +977,7 @@ def main(argv=None):
 
     try:
         report.run(work_items, run_item, finish_results, jobs=args.jobs,
-                   total=total_tests, done=len(skipped_mmio), stop=stopped)
+                   total=total_tests, done=len(not_run), stop=stopped)
     except KeyboardInterrupt:
         pass
     finally:
