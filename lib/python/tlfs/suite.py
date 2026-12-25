@@ -47,6 +47,7 @@ def tests(root, provider):
 def build(root, provider):
     def sources(root):
         names = ["bin/tlfs/tlfs.c", "lib/tlfs/guest.c", "lib/tlfs/state.c",
+                 "lib/tlfs/program.c",
                  f"lib/tlfs/{provider}.c"]
         if provider == "mshv":
             names += ["lib/mshv/appliance.c", "lib/mshv/lifecycle.c", "lib/mshv/registers.c",

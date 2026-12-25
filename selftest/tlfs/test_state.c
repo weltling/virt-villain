@@ -14,6 +14,16 @@ test_result_t tlfs_execute_state(const struct tlfs_state_setup *setup)
     return tlfs_prepare_state(memory, setup, entry);
 }
 
+/* Programs have their own selftest. */
+test_result_t tlfs_prepare_program(void *base, const struct tlfs_state_setup *setup,
+                                   struct tlfs_state_entry entry[TLFS_STATE_VPS])
+{
+    (void)base;
+    (void)setup;
+    (void)entry;
+    return TEST_INFRA;
+}
+
 /* VP0 yields once and then completes. VP1 completes at once. */
 static test_result_t run(void *context, unsigned vp, unsigned *port, uint8_t *value)
 {

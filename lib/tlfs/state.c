@@ -103,6 +103,8 @@ enum {
 /* Real mode code calls the hypercall page within one 64 KiB code segment. */
 _Static_assert(TLFS_STATE_CODE + TLFS_STATE_CODE_SIZE - TLFS_STATE_SCRATCH <= 0x10000,
                "TLFS real mode code must reach the hypercall page");
+_Static_assert(TLFS_STATE_CODE + TLFS_STATE_CODE_SIZE - TLFS_STATE_BASE <= TLFS_STATE_SIZE,
+               "TLFS state guest code must fit in guest RAM");
 
 enum { EAX, EBX, ECX, EDX };
 
@@ -916,6 +918,8 @@ static struct tlfs_state *vp_state(void *memory, unsigned vp)
 test_result_t tlfs_prepare_state(void *memory, const struct tlfs_state_setup *setup,
                                  struct tlfs_state_entry entry[TLFS_STATE_VPS])
 {
+    if (setup->scenario == TLFS_PROGRAM)
+        return tlfs_prepare_program(memory, setup, entry);
     enum { STATE, GP, IRQ, PROTECTED, REAL_MODE, SECTIONS };
     const uint8_t *start[] = {__start_tlfs_state_code, __start_tlfs_state_gp,
                               __start_tlfs_state_irq, __start_tlfs_state_code32,
@@ -1233,6 +1237,8 @@ test_result_t tlfs_run_state(enum tlfs_state_case scenario)
     case TLFS_TSC_PAGE_CONTROL:
         setup.privileges = TLFS_ACCESS_CLOCK | TLFS_ACCESS_TSC_PAGE;
         break;
+    case TLFS_PROGRAM:
+        TINFRA("a TLFS program has no state scenario");
     }
     if (setup.privileges & (TLFS_ACCESS_SYNIC | TLFS_ACCESS_APIC))
         setup.lapic = true;
