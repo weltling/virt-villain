@@ -5,7 +5,10 @@ from dataclasses import dataclass
 import importlib
 import os
 from pathlib import Path
+import subprocess
 import sys
+
+from rig import nested
 
 ROOT = Path(__file__).resolve().parents[3]
 MODES = ("run", "fuzz", "perf", "kernel")
@@ -47,13 +50,17 @@ def main(mode, argv):
             stream = sys.stdout if argv and argv[0] in ("-h", "--help") else sys.stderr
             print(f"Usage: {Path(sys.argv[0]).name} SUITE [arguments]", file=stream)
             print(f"Suites for {mode}: {', '.join(handlers) or 'none'}", file=stream)
+            print("Every suite accepts --nested SYSTEM [--carrier PATH] to run the VMM of --vmm "
+                  "inside a VM with another hypervisor.", file=stream)
             return 0 if argv and argv[0] in ("-h", "--help") else 2
         name = argv[0]
         package = importlib.import_module(name)
         if not all(isinstance(getattr(package, key, None), str)
                    and getattr(package, key) for key in ("TAG", "PROTOCOL_PREFIX")):
             raise RuntimeError(f"Suite {name} must define TAG and PROTOCOL_PREFIX")
-    except (ImportError, OSError, RuntimeError) as error:
+        argv[1:] = nested.apply_options(argv[1:])
+    except (ImportError, OSError, RuntimeError, SystemExit,
+            subprocess.SubprocessError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
     # Usage lines and help derive the program name from argv[0].
