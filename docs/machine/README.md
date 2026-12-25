@@ -26,6 +26,7 @@ Use `--kernel` to select another kernel image for the host architecture, either 
 - The ACPICA debugger in debugfs with `CONFIG_ACPI_DEBUGGER_USER=y` and `CONFIG_ACPI_DEBUG=y`. Tests evaluate ACPI methods with chosen arguments through it.
 - ACPI and native PCI hotplug, ACPI CPU hotplug, NUMA and the ACPI power button as an evdev input device for the tests with host actions.
 - x86_64 kernels need `CONFIG_X86_PM_TIMER=y`. Without it an OpenVMM guest calibrates its clock against the PIT and may keep wrong time on a busy host.
+- x86_64 kernels need `CONFIG_MODIFY_LDT_SYSCALL=y` for a segment with a base and a limit and `CONFIG_SYSCTL=y` to turn off the log line for each exception, which would split verdict lines.
 - Memory hotplug and hot remove with `CONFIG_ACPI_HOTPLUG_MEMORY=y`.
 - VFIO with `CONFIG_VFIO_NOIOMMU=y`. Tests receive the interrupts of a function through it.
 - `CONFIG_VIRT_DRIVERS=y` and `CONFIG_VMGENID=y` for the VM Generation ID notification.
@@ -57,6 +58,7 @@ Tests that restart the guest use the power button as well. The sidecar presses i
 | Prefix | Category | Sources |
 | --- | --- | --- |
 | ACPI | ACPI tables, fixed hardware and devices | [tests/machine/acpi](../../tests/machine/acpi) |
+| EMUX | x86 instructions of Intel and AMD that access a device and are completed by an emulator | [tests/machine/emu_x86](../../tests/machine/emu_x86) |
 | FWCFG | QEMU firmware configuration device | [tests/machine/fwcfg](../../tests/machine/fwcfg) |
 | IOAPIC | I/O APIC | [tests/machine/ioapic](../../tests/machine/ioapic) |
 | LEGACY | PIC, PIT, RTC, UART, keyboard controller, ISA DMA and debug ports | [tests/machine/legacy](../../tests/machine/legacy) |
@@ -69,7 +71,9 @@ Use `./run machine --list` for all IDs and their specification references. Omitt
 
 BAR tests use driverless functions with an MSI-X table in a memory BAR. The guest writes the Message Data of table entry 0 through `/dev/mem` and reads it back to find where a BAR decodes. This needs no device protocol. A test reports SKIP when the VM offers no such function.
 
-IOAPIC and LEGACY tests need an x86_64 host and PL tests an ARM64 host. On the other architecture the runner reports SKIP without starting a VM.
+EMUX tests run each instruction on RAM and on a device register and compare the registers, flags, memory and exceptions. On KVM the emulator belongs to the kernel and on MSHV to the VMM. Use a [nested run](../rig/README.md#nested-runs) to test the emulator of the VMM on a KVM host. Run EMUX on an Intel and on an AMD host, since the CPUs describe an access differently to the hypervisor.
+
+EMUX, IOAPIC and LEGACY tests need an x86_64 host and PL tests an ARM64 host. On the other architecture the runner reports SKIP without starting a VM.
 
 PV0002 needs a Cloud Hypervisor build with the `pvmemcontrol` feature and reports SKIP otherwise.
 
