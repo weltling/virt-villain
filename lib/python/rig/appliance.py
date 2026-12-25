@@ -770,6 +770,11 @@ def run(appliance, argv):
         appliance.build_spec.context(args.build_dir).build(["initramfs"])
     if not args.skip_only:
         tests = catalog(args.binary, metadata=True)
+        if args.unfit:
+            # A build may leave out the tests of another architecture.
+            listed = _catalog_info(appliance.list_tests(args.binary))
+            tests = dict(sorted({**{name: info for name, info in listed.items()
+                                    if name in args.unfit}, **tests}.items()))
     else:
         tests = _catalog_info(appliance.list_tests(args.binary)) if args.unfit else {}
     tests = include_unsupported(tests)

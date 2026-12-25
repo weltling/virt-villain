@@ -1575,7 +1575,9 @@ class HumanOutputTests(unittest.TestCase):
                     ("/vmm/renamed", kernel, ["EX002"], 0, ["EX002"], False))):
                 with self.subTest(binary=binary, names=names):
                     launched.clear()
-                    with patch.object(appliance, "catalog", return_value=tests), \
+                    # The build leaves out a test that does not fit.
+                    built = {"EX001": tests["EX001"]} if skipped else tests
+                    with patch.object(appliance, "catalog", return_value=built), \
                          contextlib.redirect_stdout(io.StringIO()) as captured:
                         result = appliance.main(suite, [
                             "--vmm", binary, "--output", str(root / str(index)), *options, *names])
