@@ -21,6 +21,7 @@ from rig.artifacts import sha256
 from rig.build import BuildSpec
 from rig.cli import add_test_ids, canonicalize_tests, executable, positive_int, positive_seconds
 from rig.console import FileFollower
+from rig.metadata import host_metadata
 from rig.vmm import SmbiosIdentity, observe_host_backend
 
 SMBIOS_FIELD_LIMIT = 32
@@ -423,7 +424,8 @@ def launch(appliance, args, selected, descriptions=None, *, skip_reasons=None):
     jobs = 1 if args.console else args.jobs
     report = {"suite": appliance.name, "contract": appliance.contract, "run_id": token,
               "selected": selected, "jobs": jobs, "runs": [], "status": 2,
-              "nested_system": os.environ.get(nested.ENVIRONMENT)}
+              "nested_system": os.environ.get(nested.ENVIRONMENT),
+              "host": host_metadata()}
     if runs_tests:
         report.update(kernel=str(args.kernel), kernel_sha256=sha256(args.kernel),
                       initramfs=str(args.initramfs), initramfs_sha256=sha256(args.initramfs))

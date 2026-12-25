@@ -23,6 +23,7 @@ from unittest.mock import Mock, patch
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "lib/python"))
 from rig import appliance, artifacts, execution, initramfs, reporting, vmm  # noqa: E402
+from rig.metadata import host_metadata  # noqa: E402
 from rig.target import Needs  # noqa: E402
 
 IDENTITY = {"tag": "ex", "protocol_prefix": "EX"}
@@ -259,6 +260,7 @@ class KernelSelectionTests(unittest.TestCase):
                     report = json.loads((results / "results.json").read_text())
                     self.assertEqual(report["kernel"], str(selected))
                     self.assertEqual(report["kernel_sha256"], artifacts.sha256(selected))
+                    self.assertEqual(report["host"], host_metadata())
                     self.assertEqual(report["runs"][0]["outer_vmm_backend"], "mshv")
                     log = Path(report["runs"][0]["console"]).read_text()
                     self.assertIn("Kernel: " + str(selected), log)
