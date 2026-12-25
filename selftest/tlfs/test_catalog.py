@@ -73,7 +73,7 @@ class CatalogTests(unittest.TestCase):
                            tag="tlfs", protocol_prefix="TLFS", build_spec=spec)
         kernel = Path("/guest/bzImage")
         for binary, nesting in (("/vmm/openvmm", "--nested-virt"),
-                                ("/vmm/cloud-hypervisor", "boot=1,nested=on")):
+                                ("/vmm/cloud-hypervisor", "boot=2,nested=on")):
             with self.subTest(binary=binary):
                 args = SimpleNamespace(vmm=binary, kernel=kernel, initramfs=output.initramfs)
                 command = policy.build_command(args, ["TL0023"], "run-token")

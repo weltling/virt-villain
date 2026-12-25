@@ -122,7 +122,7 @@ class Kvm(Catalog, Appliance):
         cmdline = (f"console=ttyS0,115200 rdinit=/init panic=-1 quiet "
                    f"{host_shutdown_option(TAG)} {TAG}.run={run_id} "
                    f"{TAG}.tests={','.join(selected)}")
-        config = LaunchConfig(cpus=1, memory="512M", kernel=args.kernel,
+        config = LaunchConfig(cpus=2, memory="512M", kernel=args.kernel,
                               initramfs=args.initramfs, cmdline=cmdline)
         backend = self.backend(args.vmm)
         if isinstance(backend, OpenVmm):
