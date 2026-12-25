@@ -21,6 +21,8 @@
 /* Intel SDM order numbers 325383 and 325384, revision 093 */
 #define MACHINE_SDM_2 "Intel-SDM-2"
 #define MACHINE_SDM_3 "Intel-SDM-3"
+/* Arm Architecture Reference Manual for A-profile architecture, issue M.a.a */
+#define MACHINE_ARM_ARM "Arm-DDI0487"
 /* Arm PrimeCell technical reference manuals */
 #define MACHINE_PL011 "Arm-DDI0183"
 #define MACHINE_PL031 "Arm-DDI0224"

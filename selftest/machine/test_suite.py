@@ -19,7 +19,7 @@ from machine import host, suite
 from machine.suite import ROOT, launch_command
 
 TESTS = sorted((ROOT / "tests/machine").glob("*/*.c"))
-PREFIXES = {"acpi": "ACPI", "emu_x86": "EMUX", "fwcfg": "FWCFG",
+PREFIXES = {"acpi": "ACPI", "emu_arm64": "EMUA", "emu_x86": "EMUX", "fwcfg": "FWCFG",
             "ioapic": "IOAPIC", "legacy": "LEGACY", "pci": "PCIE", "primecell": "PL",
             "pv": "PV", "smbios": "SMBIOS"}
 DOCUMENTS = set(re.findall(r'^#define MACHINE_\w+ "([^"]+)"$',
@@ -285,7 +285,7 @@ class CatalogTests(unittest.TestCase):
                                    "aarch64": {"EMUX", "IOAPIC", "LEGACY"}})
 
     def test_build_compiles_every_test_that_its_architecture_can_assemble(self):
-        for arch, other in (("x86_64", None), ("aarch64", "emu_x86")):
+        for arch, other in (("x86_64", "emu_arm64"), ("aarch64", "emu_x86")):
             with self.subTest(arch=arch), patch.dict(os.environ, RIG_ARCH=arch):
                 sources = set(suite.build(ROOT).sources(ROOT))
                 self.assertEqual(set(TESTS) - sources,

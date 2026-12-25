@@ -31,6 +31,8 @@ struct emu_code {
 
 #if defined(__x86_64__)
 #include "machine/emu_x86.h"
+#elif defined(__aarch64__)
+#include "machine/emu_arm64.h"
 #else
 #error "no instruction emulation tests for this architecture"
 #endif
@@ -91,7 +93,7 @@ struct emu_case {
 
 struct emu_outcome {
     struct emu_regs regs;
-    int exception;    /* EMU_NONE or a vector */
+    int exception;    /* EMU_NONE, a vector on x86_64 or a signal on ARM64 */
     uint64_t error;   /* Error code of the exception on x86_64 */
     int64_t pc;       /* Of the exception, relative to the code */
     uint64_t address; /* Of a page fault */

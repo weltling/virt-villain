@@ -12,9 +12,7 @@
 #include "machine/aml.h"
 #include "machine/pci.h"
 #include "machine/device.h"
-#if defined(__x86_64__)
 #include "machine/emu.h"
-#endif
 #include "machine/resource.h"
 #include "../../tests/machine/primecell/pl0005_uart.c"
 
@@ -261,7 +259,22 @@ static void uart_overrun_status(void)
 /* RAM stands for the device, so an instruction matches unless the operand is wrong. */
 static void emulation_checks(void)
 {
-#if defined(__x86_64__)
+#if defined(__aarch64__)
+    char error[256];
+    struct emu_device device;
+    struct emu_outcome reference;
+    assert(emu_open_ram(&device, error, sizeof(error)) == 0);
+    assert(!EMU_CHECK(&device, &device.qword, 0, "str x0, [x1]"));
+    assert(!EMU_CHECK(&device, &device.block, 1, "ldp q0, q1, [x1], #16"));
+    struct emu_case fault = EMU_CASE(&device, &device.dword, 1, "nop; str w0, [x2]");
+    fault.regs.x[2] = (uintptr_t)device.guard;
+    assert(!emu_compare(&device, &fault, &reference));
+    assert(reference.exception == SIGSEGV && reference.pc == 4 &&
+           reference.address == (uintptr_t)device.guard);
+    struct emu_operand wrong = device.dword;
+    wrong.mask[0] = 0xffff;
+    assert(EMU_CHECK(&device, &wrong, 0, "str w0, [x1]") == 1);
+#elif defined(__x86_64__)
     char error[256];
     struct emu_device device;
     struct emu_outcome reference;

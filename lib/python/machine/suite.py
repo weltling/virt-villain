@@ -37,6 +37,7 @@ QEMU_ARM64_FIRMWARE = (
 
 # Directories whose tests need hardware of one architecture
 NEEDS = {
+    "emu_arm64": Needs(arch=("aarch64",)),
     "emu_x86": Needs(arch=("x86_64",)),
     "ioapic": Needs(arch=("x86_64",)),
     "legacy": Needs(arch=("x86_64",)),
@@ -46,6 +47,7 @@ NEEDS = {
 
 # Directories and helpers with instructions that only one architecture assembles
 INSTRUCTIONS = {
+    "emu_arm64": ("aarch64", "lib/machine/emu_arm64.c"),
     "emu_x86": ("x86_64", "lib/machine/emu_x86.c"),
 }
 
