@@ -283,9 +283,9 @@ make mshv-kernel MSHV_SOURCE=/path/to/linux \
 
 `KERNEL_ARGS` adds generic kernel builder options after the standard
 arguments. `--extra-config PATH` in `KERNEL_ARGS` changes single options
-on top of the default MSHV config. Use a new output directory when changing the source, config or
-toolchain. The builder rejects changed inputs in an existing output
-directory. Set `V=1` to print build commands.
+on top of the default MSHV config. A local source tree is built incrementally, also after a
+change of the config. Use a new output directory when changing the toolchain. Set `V=1` to
+print build commands.
 
 Kernel builds use `RUSTC=false` by default. For a compatible configuration
 requiring Rust, pass `RUSTC=rustc` or another compiler command to Make.

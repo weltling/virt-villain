@@ -218,11 +218,67 @@ class ResultTests(unittest.TestCase):
                 self.assertEqual(object_file.read_bytes(), b"preserved build object")
                 if not missing_required:
                     required.write_text("CONFIG_FIXTURE=y\nCONFIG_DMI=n\nCONFIG_DMIID=y\n")
-                    with mock.patch.object(BUILD.subprocess, "run") as run:
-                        with self.assertRaisesRegex(RuntimeError, "Build inputs changed"):
-                            BUILD.build(args)
-                    run.assert_not_called()
-                    self.assertEqual(json.loads(inputs.read_text()), current)
+                    image = output / "images/bzImage-x86_64"
+                    finished = image.read_bytes()
+                    with mock.patch.object(BUILD.subprocess, "run", side_effect=OSError), \
+                            self.assertRaises(OSError):
+                        BUILD.build(args)
+                    self.assertTrue(object_file.exists())
+                    self.assertEqual(image.read_bytes(), finished)
+                    self.assertNotEqual(json.loads(inputs.read_text()), current)
+
+    def test_finished_images_are_kept_until_the_request_needs_others(self):
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            config, output = root / "test.config", root / "output"
+            sources = {}
+            for version in ("7.1.1", "7.1.2"):
+                sources[version] = root / version
+                sources[version].mkdir()
+                (sources[version] / "Makefile").write_text(FIXTURE_MAKEFILE)
+            result = root / "result.json"
+
+            def build(options, version, *arguments):
+                config.write_text(options)
+                args = parse_args(["--latest-stable", "--config", str(config), "--output",
+                                   str(output), "--cache-dir", str(root / "cache"), "--arch",
+                                   "x86_64", "--result", str(result), *arguments])
+                result.unlink(missing_ok=True)
+                with mock.patch.object(BUILD, "latest_stable", return_value={
+                         "version": version, "source_date_epoch": 1}), \
+                     mock.patch.object(BUILD, "kernel_checksum",
+                                       side_effect=lambda name: name[-1] * 64), \
+                     mock.patch.object(BUILD, "checked_source",
+                                       return_value=sources[version]) as download, \
+                     contextlib.redirect_stdout(io.StringIO()) as printed:
+                    BUILD.build(args)
+                self.assertTrue(Path(json.loads(result.read_text())["images"]["bzImage"]["path"])
+                                .is_file())
+                return download.called, printed.getvalue()
+
+            self.assertTrue(build("CONFIG_FIXTURE=y\n", "7.1.1")[0])
+            tree = output / "x86_64/existing.o"
+            tree.write_bytes(b"object")
+            built, printed = build("# A comment\nCONFIG_FIXTURE=y\n", "7.1.1")
+            self.assertFalse(built)
+            self.assertIn("Linux 7.1.1 is up to date", printed)
+            shutil.rmtree(output / "x86_64")
+            self.assertFalse(build("CONFIG_FIXTURE=y\n", "7.1.1")[0])
+
+            built, printed = build("CONFIG_FIXTURE=y\nCONFIG_NEW=y\n", "7.1.1")
+            self.assertTrue(built)
+            self.assertIn("Building again: changed options CONFIG_NEW=y", printed)
+            tree.write_bytes(b"object")
+            self.assertTrue(build("CONFIG_FIXTURE=y\n", "7.1.1")[0])
+            self.assertTrue(tree.exists())
+            built, printed = build("CONFIG_FIXTURE=y\n", "7.1.2")
+            self.assertTrue(built)
+            self.assertIn("Building again: Linux 7.1.2 instead of 7.1.1", printed)
+            self.assertFalse(tree.exists())
+            self.assertFalse(build("CONFIG_FIXTURE=y\n", "7.1.2")[0])
+            self.assertTrue(build("CONFIG_FIXTURE=y\n", "7.1.2", "--rebuild")[0])
+            (output / "images/bzImage-x86_64").write_bytes(b"damaged")
+            self.assertTrue(build("CONFIG_FIXTURE=y\n", "7.1.2")[0])
 
     def test_result_reports_actual_images_for_both_supported_architectures(self):
         for arch, boot_image, names in (
@@ -784,8 +840,11 @@ class BuildTests(unittest.TestCase):
                             self.assertEqual(BUILD.sha256(images / name), digest)
                         if custom:
                             config.write_text("CONFIG_CHANGED=y\n")
-                            with self.assertRaisesRegex(RuntimeError, "inputs changed"):
+                            with contextlib.redirect_stderr(io.StringIO()):
                                 BUILD.build(args)
+                            text = (images / f"config-{arch}").read_text()
+                            self.assertIn("CONFIG_CHANGED=y", text)
+                            self.assertNotIn("CONFIG_CUSTOM=y", text)
 
     def test_source_and_output_must_be_separate(self):
         with tempfile.TemporaryDirectory() as work:
@@ -985,7 +1044,7 @@ class FixtureBuildTests(unittest.TestCase):
             unverified = [arg for arg in options if arg not in ("--sha256", digest)]
             with mock.patch.object(BUILD.urllib.request, "urlopen") as request, \
                     mock.patch("sys.stderr") as stderr:
-                BUILD.build(parse_args(unverified + ["--offline"]))
+                BUILD.build(parse_args(unverified + ["--offline", "--rebuild"]))
             request.assert_not_called()
             self.assertIn("no expected SHA256", "".join(
                 str(call.args[0]) for call in stderr.write.call_args_list))

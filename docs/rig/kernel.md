@@ -76,6 +76,13 @@ on every invocation. It does not select the separate mainline entry or a
 release candidate. The exact version, source URL, archive SHA256 and
 release timestamp are recorded with the build.
 
+Finished images are kept without a download or a build when they fit the
+request. A newer stable release, another version, archive or commit,
+changed options and another cross compiler start a new build, and the
+builder prints the reason. Use `--rebuild` to build anyway, for example
+with another toolchain. The images stay in place until the new ones are
+ready.
+
 The manifest also holds an exact pin. Rig provides a fallback pin and a
 suite manifest may replace it. Select the pin explicitly for a repeatable
 source selection without querying release metadata.
@@ -168,9 +175,9 @@ rig-kernel \
 
 Branches, tags and commit IDs are accepted. Each invocation fetches the
 requested ref and records the resolved commit. Use a commit ID for
-repeatable source selection. A moving branch requires a new output
-directory when it resolves to a different commit. Failed fetches do not
-fall back to cached revisions.
+repeatable source selection. A moving branch that resolves to a different
+commit starts a new build. Failed fetches do not fall back to cached
+revisions.
 
 Cached checkouts must remain unmodified. Git URLs can also identify
 local repositories. Authentication uses the normal Git configuration. Do

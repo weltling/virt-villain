@@ -309,6 +309,108 @@ def git_source(cache, url, ref):
     return source, {"commit": commit, "source_date_epoch": epoch}
 
 
+def options_digest(text):
+    """Return a digest of the options in text that ignores comments and their order."""
+    return hashlib.sha256(json.dumps(sorted(config_values(text).items())).encode()).hexdigest()
+
+
+def previous_build(release, arch):
+    """Return the metadata of the finished images in release, or None without usable images."""
+    try:
+        previous = json.loads((release / f"build-{arch}.json").read_text())
+        images = {}
+        for kind, image in previous["images"].items():
+            # The output directory may have moved since the build.
+            path = release / Path(image["path"]).name
+            if sha256(path) != image["sha256"]:
+                return None
+            images[kind] = {"path": str(path), "sha256": image["sha256"]}
+        if not images or not (release / f"config-{arch}").is_file():
+            return None
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
+    return dict(previous, images=images)
+
+
+def rebuild_reasons(previous, config, args, provenance, requested):
+    """Return why the images of previous do not serve this request."""
+    reasons = []
+    content = [previous.get(key) for key in ("sha256", "commit")]
+    if content != [provenance.get(key) for key in ("sha256", "commit")]:
+        versions = previous.get("version"), provenance.get("version")
+        reasons.append("Linux {1} instead of {0}".format(*versions)
+                       if all(versions) and versions[0] != versions[1]
+                       else "another kernel source")
+    if previous.get("options_sha256") not in (None, options_digest(requested)) or (
+            "options_sha256" not in previous and previous.get("requested_sha256")
+            != hashlib.sha256(requested.encode()).hexdigest()):
+        built = config_values(config)
+        changed = [f"{key}={value}" for key, value in config_values(requested).items()
+                   if built.get(key, "n") != value]
+        shown = ", ".join(changed[:5]) + (", ..." if len(changed) > 5 else "")
+        reasons.append(f"changed options {shown}".rstrip())
+    if previous.get("cross_compile") != args.cross_compile:
+        reasons.append("another cross compiler")
+    if args.source_date_epoch not in (None, previous.get("source_date_epoch")):
+        reasons.append("another source date")
+    return reasons
+
+
+def keep_build(release, args, provenance, requested, strict):
+    """Report finished images that serve this request and return True, or return False."""
+    if args.rebuild or not (provenance.get("sha256") or provenance.get("commit")):
+        # The content of a local source tree can change without a trace.
+        return False
+    previous = previous_build(release, args.arch)
+    if previous is None:
+        return False
+    config = (release / f"config-{args.arch}").read_text()
+    reasons = rebuild_reasons(previous, config, args, provenance, requested)
+    if reasons:
+        print(f"Building again: {', '.join(reasons)}", flush=True)
+        return False
+    try:
+        verify_config(strict, config)
+    except RuntimeError:
+        return False
+    version = previous.get("version")
+    print(f"{'Linux ' + version if version else 'The kernel'} is up to date", flush=True)
+    for image in previous["images"].values():
+        print(image["path"], flush=True)
+    if args.result:
+        write_result(args.result, previous, release, args.arch)
+    return True
+
+
+def write_result(destination, result, release, arch):
+    """Store result at destination, which must not replace a kernel output."""
+    destination = destination.resolve()
+    reserved = {(release / name).resolve() for name in (
+        f"config-{arch}", f"build-{arch}.json", f"SHA256SUMS-{arch}")}
+    for image in result["images"].values():
+        path = Path(image["path"])
+        reserved.update((path.resolve(), path.with_suffix(".sha256").resolve()))
+    if destination in reserved:
+        raise RuntimeError(f"Result path collides with a kernel output: {destination}")
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=".kernel-result-",
+                                     dir=destination.parent) as temporary:
+        staged = Path(temporary) / "result.json"
+        staged.write_text(json.dumps(result, indent=2) + "\n")
+        staged.replace(destination)
+
+
+def discard_build(output):
+    """Remove the build tree in output. The caller holds build.lock."""
+    for path in output.iterdir():
+        if path.name == "build.lock":
+            continue
+        if path.is_dir() and not path.is_symlink():
+            shutil.rmtree(path)
+        else:
+            path.unlink()
+
+
 def build(args):
     manifest, fragments = profile(args.arch, args.profile_dir)
     configs = ([args.base_config, *(args.config or [])] if args.base_config else
@@ -348,6 +450,11 @@ def build(args):
                           source_date_epoch=0)
     else:
         provenance = resolve_release(args, manifest)
+        release = (args.output.resolve() if args.output else
+                   cache / f"{provenance['version']}-{manifest['revision']}") / "images"
+        # Look before the download, which an existing image makes needless.
+        if keep_build(release, args, provenance, requested, strict):
+            return
         source = checked_source(cache, provenance, args.offline)
     if not (source / "Makefile").is_file():
         raise RuntimeError(f"Not a Linux source tree: {source}")
@@ -355,6 +462,10 @@ def build(args):
             cache / f"{provenance['version']}-{manifest['revision']}")
     if root == source or root in source.parents or source in root.parents:
         raise RuntimeError("Build output and kernel source must be separate trees")
+    release = root / "images"
+    if not provenance.get("selection") and keep_build(release, args, provenance, requested,
+                                                      strict):
+        return
     output = root / args.arch
     output.mkdir(parents=True, exist_ok=True)
     with (output / "build.lock").open("a") as lock:
@@ -365,11 +476,12 @@ def build(args):
         identity_path = output / "inputs.json"
         if identity_path.exists():
             previous = json.loads(identity_path.read_text())
-            if isinstance(previous, dict):
-                # Strictness affects validation, not the requested kernel configuration.
-                previous.pop("strict_sha256", None)
-            if previous != identity:
-                raise RuntimeError(f"Build inputs changed. Use a different --output: {root}")
+            # Kbuild handles changed options, but objects of another source or compiler
+            # must not remain.
+            if not isinstance(previous, dict) or any(
+                    previous.get(key) != identity[key]
+                    for key in ("source", "arch", "cross_compile")):
+                discard_build(output)
         if args.base_config:
             identity["strict_sha256"] = hashlib.sha256(strict.encode()).hexdigest()
         identity_path.write_text(json.dumps(identity, indent=2) + "\n")
@@ -401,7 +513,6 @@ def build(args):
              "bzImage": output / "arch/x86/boot/bzImage"}
             if arch == "x86" else
             {"Image": output / "arch/arm64/boot/Image"})
-        release = root / "images"
         release.mkdir(exist_ok=True)
         checksums = []
         artifacts = {}
@@ -423,33 +534,21 @@ def build(args):
         shutil.copyfile(output / ".config", config)
         checksums.append(f"{sha256(config)}  {config.name}\n")
         metadata = release / f"build-{args.arch}.json"
-        result = dict(provenance, **identity, source_date_epoch=epoch,
+        result = dict(provenance, **identity, options_sha256=options_digest(requested),
+                      source_date_epoch=epoch,
                       images=artifacts, boot_image="bzImage" if arch == "x86" else "Image")
         metadata.write_text(json.dumps(result, indent=2) + "\n")
         checksums.append(f"{sha256(metadata)}  {metadata.name}\n")
         (release / f"SHA256SUMS-{args.arch}").write_text("".join(checksums))
         if args.result:
-            destination = args.result.resolve()
-            reserved = {config.resolve(), metadata.resolve(),
-                        (release / f"SHA256SUMS-{args.arch}").resolve()}
-            for image in artifacts.values():
-                path = Path(image["path"])
-                reserved.update((path.resolve(), path.with_suffix(".sha256").resolve()))
-            if destination in reserved:
-                raise RuntimeError(f"Result path collides with a kernel output: {destination}")
-            destination.parent.mkdir(parents=True, exist_ok=True)
-            with tempfile.TemporaryDirectory(prefix=".kernel-result-",
-                                             dir=destination.parent) as temporary:
-                staged = Path(temporary) / "result.json"
-                staged.write_text(json.dumps(result, indent=2) + "\n")
-                staged.replace(destination)
+            write_result(args.result, result, release, args.arch)
 
 
 def parse_args(argv=None):
     parser = argparse.ArgumentParser(
         description=__doc__, allow_abbrev=False,
         epilog="Set RUSTC in the environment to select the Rust compiler. "
-        "Use a new --output when changing the source, configuration or toolchain.")
+        "Finished images are kept when they fit the request.")
     source = parser.add_mutually_exclusive_group()
     source.add_argument("--source", type=Path, help="Local Linux source tree")
     source.add_argument("--git-url", help="Git repository URL or local repository")
@@ -461,6 +560,9 @@ def parse_args(argv=None):
     source.add_argument("--version", help="Exact kernel.org release version")
     parser.add_argument("--ref", help="Explicit Git branch, tag or commit")
     parser.add_argument("--sha256", help="Expected archive SHA256")
+    parser.add_argument("--rebuild", action="store_true",
+                        help="Build even if the finished images fit, for example with "
+                        "another toolchain")
     parser.add_argument("--offline", action="store_true",
                         help="Never resolve releases, fetch Git or download archives")
     parser.add_argument("--cache-dir", type=Path, required=True,
