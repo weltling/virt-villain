@@ -58,7 +58,8 @@ Tests that restart the guest use the power button as well. The sidecar presses i
 | Prefix | Category | Sources |
 | --- | --- | --- |
 | ACPI | ACPI tables, fixed hardware and devices | [tests/machine/acpi](../../tests/machine/acpi) |
-| EMUX | x86 instructions of Intel and AMD that access a device and are completed by an emulator | [tests/machine/emu_x86](../../tests/machine/emu_x86) |
+| EMUA | ARM64 instructions that access a device and are completed by an emulator | [tests/machine/emu_arm64](../../tests/machine/emu_arm64) |
+| EMUX | The same for x86 instructions of Intel and AMD | [tests/machine/emu_x86](../../tests/machine/emu_x86) |
 | FWCFG | QEMU firmware configuration device | [tests/machine/fwcfg](../../tests/machine/fwcfg) |
 | IOAPIC | I/O APIC | [tests/machine/ioapic](../../tests/machine/ioapic) |
 | LEGACY | PIC, PIT, RTC, UART, keyboard controller, ISA DMA and debug ports | [tests/machine/legacy](../../tests/machine/legacy) |
@@ -71,9 +72,9 @@ Use `./run machine --list` for all IDs and their specification references. Omitt
 
 BAR tests use driverless functions with an MSI-X table in a memory BAR. The guest writes the Message Data of table entry 0 through `/dev/mem` and reads it back to find where a BAR decodes. This needs no device protocol. A test reports SKIP when the VM offers no such function.
 
-EMUX tests run each instruction on RAM and on a device register and compare the registers, flags, memory and exceptions. On KVM the emulator belongs to the kernel and on MSHV to the VMM. Use a [nested run](../rig/README.md#nested-runs) to test the emulator of the VMM on a KVM host. Run EMUX on an Intel and on an AMD host, since the CPUs describe an access differently to the hypervisor.
+EMUA and EMUX tests run each instruction on RAM and on a device register and compare the registers, flags, memory and exceptions. On KVM the emulator belongs to the kernel and on MSHV to the VMM. Use a [nested run](../rig/README.md#nested-runs) to test the emulator of the VMM on a KVM host. Run EMUX on an Intel and on an AMD host, since the CPUs describe an access differently to the hypervisor. On ARM64 the CPU describes simple loads and stores, so these must work, while other forms may raise a fault in the guest but must not end the VM.
 
-EMUX, IOAPIC and LEGACY tests need an x86_64 host and PL tests an ARM64 host. On the other architecture the runner reports SKIP without starting a VM.
+EMUX, IOAPIC and LEGACY tests need an x86_64 host and EMUA and PL tests an ARM64 host. On the other architecture the runner reports SKIP without starting a VM.
 
 PV0002 needs a Cloud Hypervisor build with the `pvmemcontrol` feature and reports SKIP otherwise.
 
