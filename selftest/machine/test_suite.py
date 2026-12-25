@@ -281,7 +281,7 @@ class CatalogTests(unittest.TestCase):
         skipped = {arch: {name.rstrip("0123456789") for name, need in needs.items()
                           if need.unmet(target.Target(arch=arch))}
                    for arch in ("x86_64", "aarch64")}
-        self.assertEqual(skipped, {"x86_64": {"PL"},
+        self.assertEqual(skipped, {"x86_64": {"EMUA", "PL"},
                                    "aarch64": {"EMUX", "IOAPIC", "LEGACY"}})
 
     def test_build_compiles_every_test_that_its_architecture_can_assemble(self):
