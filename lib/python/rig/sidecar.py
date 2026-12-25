@@ -16,6 +16,7 @@ import time
 import traceback
 
 from rig import results as outcome
+from rig.nested import ENVIRONMENT
 
 
 class Skip(Exception):
@@ -119,6 +120,13 @@ def load(path, tag):
     return module
 
 
+def unreachable(module):
+    """Return why the host actions of a sidecar cannot reach the VMM, or None."""
+    if hasattr(module, "run") and os.environ.get(ENVIRONMENT):
+        return "host actions do not reach a VMM in a nested system"
+    return None
+
+
 def unavailable(module, path, backend, locate=shutil.which):
     """Return why the sidecar cannot run with backend, or None.
 
@@ -131,7 +139,7 @@ def unavailable(module, path, backend, locate=shutil.which):
     for tool in getattr(module, "REQUIRED_TOOLS", {}).get(backend, ()):
         if not locate(tool):
             return f"required host tool {tool} not found"
-    return None
+    return unreachable(module)
 
 
 class Actor:

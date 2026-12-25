@@ -10,12 +10,13 @@ import subprocess
 import sys
 import tempfile
 import time
+import types
 import unittest
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "lib/python"))
-from rig import nested  # noqa: E402
+from rig import nested, sidecar  # noqa: E402
 
 # Directories stand for the disks, so nothing needs to be mounted.
 DRIVER = """
@@ -181,6 +182,15 @@ class OptionTests(unittest.TestCase):
             for arguments in (["--nested", "mshv", "T1"], ["--carrier", "/c", "--vmm", "/v"]):
                 with self.subTest(arguments=arguments), self.assertRaises(RuntimeError):
                     nested.apply_options(arguments)
+
+    def test_host_actions_are_unreachable_only_in_a_nested_run(self):
+        actions = types.SimpleNamespace(run=lambda context: None)
+        with patch.dict(os.environ):
+            os.environ.pop(nested.ENVIRONMENT, None)
+            self.assertIsNone(sidecar.unavailable(actions, "x.py", "ch"))
+            os.environ[nested.ENVIRONMENT] = "mshv"
+            self.assertIn("nested", sidecar.unavailable(actions, "x.py", "ch"))
+            self.assertIsNone(sidecar.unavailable(types.SimpleNamespace(), "x.py", "ch"))
 
 
 if __name__ == "__main__":
