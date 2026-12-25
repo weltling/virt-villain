@@ -58,6 +58,7 @@ The root entry points put `lib/python` first on the import path. `rig.LIBRARY` i
 | `rig.console` | Console following, terminal handling and stream merging |
 | `rig.control` | ch-remote, QMP and OpenVMM console commands for running VMs |
 | `rig.target` | Host architecture and VMM of a run and the requirements of tests on them |
+| `rig.nested` | Runs of a VMM inside another system with its own hypervisor |
 | `rig.lifecycle` | Checked pause, resume, snapshot completion, save and restore |
 | `rig.execution` | Bounded parallel work submission |
 | `rig.campaign` | Fuzz campaign accounting, input evidence storage and worker slot ownership |
@@ -180,6 +181,29 @@ firmware.
 `rig.boot.build_image` builds the same disk format in a caller owned directory when the command line varies per boot. Its optional `log` stream captures image tool output. The caller owns cleanup of the output directory.
 
 Hyper-V loader files, GRUB chainload policy and pinned ESP package preparation are provided by `hyperv.boot` and `hyperv.esp`. These platform policies use Rig boot and package mechanisms without depending on a test suite.
+
+### Nested runs
+
+`./run SUITE --nested SYSTEM` runs the VMM under test inside another system with its own hypervisor. The host only needs KVM with nested virtualization.
+
+```sh
+make rig-nested
+./run machine --nested mshv --carrier ./openvmm --vmm ./cloud-hypervisor ACPI0001
+```
+
+`--vmm` is always the VMM under test. `--carrier` selects the outer VMM that boots the system and defaults to `openvmm` from `PATH`. Every run boots its own system with 4 CPUs and 3 GiB of memory, so choose the number of parallel jobs accordingly. The deadline of a test includes this boot, so a runner with a short default needs a longer `--timeout`.
+
+| System | Hypervisor of the VMM under test | Carriers | Inputs |
+| --- | --- | --- | --- |
+| `mshv` | Hyper-V with a Linux root and `/dev/mshv` | OpenVMM | The kernel, ESP and OpenVMM firmware of the [MSHV suite](../mshv/README.md) |
+
+The inputs are built once and only for nested runs. The test guest keeps the kernel of its suite. The VMM under test must support the hypervisor of the system. For `mshv` this means Cloud Hypervisor built with the `mshv` feature or OpenVMM with its `mshv` backend.
+
+`rig.nested.stand_in` returns an executable with the file name of the VMM. It takes the arguments of the VMM, copies the VMM, its libraries and every file that the arguments name into the system and returns stdout, stderr and the exit status. A failure of the system itself ends it with status 125 and a message that starts with `rig-nested:`. A runner therefore needs no support for nested runs. Changes that the VMM makes to its files stay inside the system.
+
+Host actions of a sidecar cannot reach the VMM, so their tests skip with that reason.
+
+A system is a `rig.nested.System` with a kernel, firmware, boot files and loader commands. `hyperv.system` provides `mshv`. To add another hypervisor, define `systems()` in a module `lib/python/NAME/system.py`. Add an entry to `rig.nested.CARRIERS` for another outer VMM.
 
 ### Kernel builds
 

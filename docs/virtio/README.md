@@ -54,6 +54,15 @@ need an OpenVMM built with the PCIe vsock bus selector
 exposing virtio PCI or MMIO devices can be added by implementing a
 backend in `lib/python/virtio/vmm.py`.
 
+### Nested runs
+
+`--nested mshv` runs the VMM on Hyper-V inside another VMM on a KVM host. See [nested runs](../rig/README.md#nested-runs).
+
+```sh
+./run virtio --nested mshv --carrier /path/to/openvmm --vmm /path/to/openvmm \
+  --timeout 60 B0001
+```
+
 ### UEFI boot
 
 The test runner defaults to direct kernel boot. On x86-64, QEMU, Cloud Hypervisor and OpenVMM also support UEFI boot. Provide a Linux `bzImage` and firmware compatible with the selected VMM. Pass a directory containing `EFI/BOOT/BOOTX64.EFI` to `--esp`, not a disk image. Use OVMF for QEMU, Cloud Hypervisor EDK2 firmware for Cloud Hypervisor or MSVM firmware for OpenVMM. The runner builds a boot disk with the selected kernel, initramfs and test command line through the shared Rig UEFI builder.
