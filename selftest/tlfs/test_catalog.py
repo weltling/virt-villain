@@ -54,6 +54,43 @@ class CatalogTests(unittest.TestCase):
             result = subprocess.run([str(binary)], capture_output=True, text=True, timeout=10)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
+    @unittest.skipUnless(platform.machine() == "x86_64" and shutil.which("gcc")
+                         and shutil.which("objdump"), "x86_64 build tools required")
+    def test_guest_programs_have_no_external_relocations(self):
+        programs = [path for path in sorted((ROOT / "tests/tlfs/common").glob("*.c"))
+                    if "TLFS_GUEST(" in path.read_text()]
+        self.assertTrue(programs)
+        with tempfile.TemporaryDirectory() as work:
+            sources = [ROOT / "lib/tlfs/program.c", *programs]
+            subprocess.run(["gcc", "-static", "-O2", "-Wall", "-Wextra", "-Werror",
+                            "-I", str(ROOT / "include"), "-c", *map(str, sources)],
+                           cwd=work, check=True)
+            for source in sources:
+                obj = Path(work) / f"{source.stem}.o"
+                table = subprocess.check_output(["objdump", "-h", obj], text=True)
+                sections = [fields[1] for line in table.splitlines()
+                            if len(fields := line.split()) > 2 and fields[1].startswith("tlfs_")
+                            and fields[1] != "tlfs_registry"]
+                self.assertTrue(sections, source.name)
+                for section in sections:
+                    with self.subTest(source=source.name, section=section):
+                        relocations = subprocess.check_output(
+                            ["objdump", "-r", "-j", section, obj], text=True)
+                        self.assertNotIn("RELOCATION RECORDS", relocations)
+
+    @unittest.skipUnless(platform.machine() == "x86_64" and shutil.which("gcc"),
+                         "x86_64 compiler required")
+    def test_programs_run_vps_in_parallel_and_report_every_result(self):
+        programs = [str(path) for path in sorted((ROOT / "tests/tlfs/common").glob("*.c"))
+                    if "TLFS_GUEST(" in path.read_text()]
+        with tempfile.TemporaryDirectory() as work:
+            binary = Path(work) / "test-program"
+            subprocess.run(["gcc", "-O2", "-Wall", "-Wextra", "-Werror", "-pthread",
+                            "-I", str(ROOT / "include"), "-o", str(binary),
+                            str(ROOT / "selftest/tlfs/test_program.c"), *programs], check=True)
+            result = subprocess.run([str(binary)], capture_output=True, text=True, timeout=30)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def test_help_lists_provider_with_options_for_the_selected_provider(self):
         for options, firmware in (([], False), (["--provider", "mshv"], True)):
             with self.subTest(options=options), redirect_stdout(StringIO()) as console:
