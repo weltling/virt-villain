@@ -26,10 +26,14 @@ static test_result_t test(struct virtio_dev *dev, struct vring *vr)
     vv_desc(vr, 2, ack, 1, VRING_DESC_F_WRITE, 0);
     vring_raw_set_avail(vr, 0, 0);
     vring_raw_set_avail_idx(vr, 1);
-    return vv_kick_and_wait(dev, vr, 0, VV_TIMEOUT_MS);
+    VV_TRY(vv_kick_and_wait(dev, vr, 0, VV_TIMEOUT_MS));
+    if (*ack != VIRTIO_NET_OK && *ack != VIRTIO_NET_ERR)
+        TFAIL("VLAN_DEL status %u is neither OK nor ERR", *ack);
+    return TEST_PASS;
 }
 
 REGISTER_TEST_Q_REQUIRES(N0128, VIRTIO_PCI_DEVICE_NET, test,
                 "VLAN_DEL with VID that was never added",
                 VIRTIO_SPEC_V1_4, "5.1.4", VV_QUEUE_LAST,
-                (1ULL << VIRTIO_NET_F_CTRL_VLAN), 0);
+                (1ULL << VIRTIO_NET_F_CTRL_VLAN) |
+                (1ULL << VIRTIO_NET_F_CTRL_VQ), 3);
