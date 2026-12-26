@@ -13,22 +13,15 @@
 static test_result_t test_net_mac_set_readback(struct virtio_dev *dev,
                                                struct vring *vr)
 {
-    volatile struct virtio_pci_common_cfg *cfg = dev->common;
     static const uint8_t want[6] = {
         0x02, 0x11, 0x22, 0x33, 0x44, 0x55
     };
-
-    (void)vr;
 
     if (!virtio_pci_feature_offered(dev, VIRTIO_NET_F_CTRL_MAC_ADDR))
         return TEST_SKIP;
 
     if (!dev->device_cfg || dev->device_cfg_length < 6)
         return TEST_SKIP;
-
-    struct vring ctrl_vr;
-    vring_alloc(&ctrl_vr, 64);
-    vring_attach(dev, &ctrl_vr, (uint16_t)(cfg->num_queues - 1));
 
     struct virtio_net_ctrl_hdr *hdr = rig_alloc_pages(1);
     uint8_t *mac = rig_alloc_pages(1);
@@ -39,16 +32,16 @@ static test_result_t test_net_mac_set_readback(struct virtio_dev *dev,
     memcpy(mac, want, 6);
     *ack = 0xFF;
 
-    vv_desc(&ctrl_vr, 0, hdr, sizeof(*hdr), VRING_DESC_F_NEXT, 1);
-    vv_desc(&ctrl_vr, 1, mac, 6, VRING_DESC_F_NEXT, 2);
-    vv_desc(&ctrl_vr, 2, ack, 1, VRING_DESC_F_WRITE, 0);
-    vring_raw_set_avail(&ctrl_vr, 0, 0);
-    vring_raw_set_avail_idx(&ctrl_vr, 1);
+    vv_desc(vr, 0, hdr, sizeof(*hdr), VRING_DESC_F_NEXT, 1);
+    vv_desc(vr, 1, mac, 6, VRING_DESC_F_NEXT, 2);
+    vv_desc(vr, 2, ack, 1, VRING_DESC_F_WRITE, 0);
+    vring_raw_set_avail(vr, 0, 0);
+    vring_raw_set_avail_idx(vr, 1);
 
-    VV_TRY(vv_kick_and_wait(dev, &ctrl_vr, cfg->num_queues - 1, VV_TIMEOUT_MS));
+    VV_TRY(vv_kick_and_wait(dev, vr, vr->queue, VV_TIMEOUT_MS));
 
     if (*ack != 0)
-        TREJECT("*ack != 0");
+        TFAIL("MAC_ADDR_SET status %u", *ack);
 
     /* Wait briefly for config space to settle and read back */
     usleep(20000);
@@ -63,7 +56,9 @@ static test_result_t test_net_mac_set_readback(struct virtio_dev *dev,
     return TEST_PASS;
 }
 
-REGISTER_TEST_REQUIRES(N0083, VIRTIO_PCI_DEVICE_NET, test_net_mac_set_readback,
-              "CTRL_MAC ADDR_SET updates mac field in config space",
-              VIRTIO_SPEC_V1_2, "5.1.6.5.2",
-              (1ULL << VIRTIO_NET_F_CTRL_MAC_ADDR), 0);
+REGISTER_TEST_Q_REQUIRES(N0083, VIRTIO_PCI_DEVICE_NET,
+                         test_net_mac_set_readback,
+                         "CTRL_MAC ADDR_SET updates mac field in config space",
+                         VIRTIO_SPEC_V1_2, "5.1.6.5.2", VV_QUEUE_LAST,
+                         (1ULL << VIRTIO_NET_F_CTRL_MAC_ADDR) |
+                         (1ULL << VIRTIO_NET_F_CTRL_VQ), 3);
