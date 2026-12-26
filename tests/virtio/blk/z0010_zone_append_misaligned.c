@@ -35,6 +35,8 @@ static test_result_t test_zone_append_misaligned(struct virtio_dev *dev,
     return vv_submit_and_wait(dev, vr, 0);
 }
 
-REGISTER_TEST(Z0010, VIRTIO_PCI_DEVICE_BLK, test_zone_append_misaligned,
-              "Zone append with sector not at zone start boundary",
-              VIRTIO_SPEC_V1_3, "5.2.6.6");
+REGISTER_TEST_REQUIRES(Z0010, VIRTIO_PCI_DEVICE_BLK,
+                       test_zone_append_misaligned,
+                       "Zone append with sector not at zone start boundary",
+                       VIRTIO_SPEC_V1_3, "5.2.6.6",
+                       1ULL << VIRTIO_BLK_F_ZONED, 0);
