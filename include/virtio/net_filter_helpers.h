@@ -86,11 +86,13 @@ static inline test_result_t net_ctrl_mac_table(struct virtio_dev *dev,
     uint32_t offset = 0;
     memcpy(table + offset, &unicasts, sizeof(unicasts));
     offset += sizeof(unicasts);
-    memcpy(table + offset, unicast, 6 * unicasts);
+    if (unicasts)
+        memcpy(table + offset, unicast, 6 * unicasts);
     offset += 6 * unicasts;
     memcpy(table + offset, &multicasts, sizeof(multicasts));
     offset += sizeof(multicasts);
-    memcpy(table + offset, multicast, 6 * multicasts);
+    if (multicasts)
+        memcpy(table + offset, multicast, 6 * multicasts);
     offset += 6 * multicasts;
     return net_ctrl(dev, ctrl, VIRTIO_NET_CTRL_MAC,
                     VIRTIO_NET_CTRL_MAC_TABLE_SET, table, offset);
