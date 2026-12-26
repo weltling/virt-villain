@@ -41,6 +41,8 @@ static test_result_t test_event_idx_far_used_event(struct virtio_dev *dev,
     return vv_kick_and_wait(dev, vr, 0, VV_TIMEOUT_MS);
 }
 
-REGISTER_TEST(S0019, VIRTIO_PCI_DEVICE_BLK, test_event_idx_far_used_event,
-              "EVENT_IDX with used_event set to 0xFFFF",
-              VIRTIO_SPEC_V1_2, "2.7.14");
+REGISTER_TEST_REQUIRES(S0019, VIRTIO_PCI_DEVICE_BLK,
+                       test_event_idx_far_used_event,
+                       "EVENT_IDX with used_event set to 0xFFFF",
+                       VIRTIO_SPEC_V1_2, "2.7.14",
+                       1ULL << VIRTIO_F_EVENT_IDX, 0);
