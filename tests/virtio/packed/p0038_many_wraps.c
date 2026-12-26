@@ -81,6 +81,8 @@ static test_result_t test_packed_many_wraps(struct virtio_dev *dev,
     return TEST_PASS;
 }
 
-REGISTER_TEST_PACKED(P0038, VIRTIO_PCI_DEVICE_BLK, test_packed_many_wraps,
+REGISTER_TEST_PACKED_REQUIRES(P0038, VIRTIO_PCI_DEVICE_BLK,
+                     test_packed_many_wraps,
                      "Multiple full wraps with single slot indirect chains",
-                     VIRTIO_SPEC_V1_2, "2.8.21");
+                     VIRTIO_SPEC_V1_2, "2.8.21",
+                     1ULL << VIRTIO_F_INDIRECT_DESC);
