@@ -21,6 +21,7 @@ static test_result_t test_rng_all_flags(struct virtio_dev *dev,
     return vv_submit_and_wait(dev, vr, 0);
 }
 
-REGISTER_TEST(RNG0013, VIRTIO_PCI_DEVICE_RNG, test_rng_all_flags,
-              "RNG with NEXT|WRITE|INDIRECT flags",
-              VIRTIO_SPEC_V1_2, "2.7.5.3.1");
+REGISTER_TEST_REQUIRES(RNG0013, VIRTIO_PCI_DEVICE_RNG, test_rng_all_flags,
+                       "RNG with NEXT|WRITE|INDIRECT flags",
+                       VIRTIO_SPEC_V1_2, "2.7.5.3.1",
+                       1ULL << VIRTIO_F_INDIRECT_DESC, 0);
