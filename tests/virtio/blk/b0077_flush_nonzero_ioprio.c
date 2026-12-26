@@ -23,6 +23,8 @@ static test_result_t test_blk_flush_nonzero_ioprio(struct virtio_dev *dev,
     return vv_submit_and_wait(dev, vr, 0);
 }
 
-REGISTER_TEST(B0077, VIRTIO_PCI_DEVICE_BLK, test_blk_flush_nonzero_ioprio,
-              "Flush request with ioprio=0xFFFFFFFF (reserved field nonzero)",
-              VIRTIO_SPEC_V1_2, "5.2.6");
+REGISTER_TEST_REQUIRES(B0077, VIRTIO_PCI_DEVICE_BLK,
+                      test_blk_flush_nonzero_ioprio,
+                      "Flush request with ioprio=0xFFFFFFFF (reserved field nonzero)",
+                      VIRTIO_SPEC_V1_2, "5.2.6",
+                      1ULL << VIRTIO_BLK_F_FLUSH, 0);
