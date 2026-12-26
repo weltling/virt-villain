@@ -30,6 +30,8 @@ static test_result_t test_blk_wz_unknown_flags_all(struct virtio_dev *dev,
     return vv_submit_and_wait(dev, vr, 0);
 }
 
-REGISTER_TEST(B0067, VIRTIO_PCI_DEVICE_BLK, test_blk_wz_unknown_flags_all,
-              "Write zeroes with all flag bits set (unknown flags)",
-              VIRTIO_SPEC_V1_2, "5.2.6.2");
+REGISTER_TEST_REQUIRES(B0067, VIRTIO_PCI_DEVICE_BLK,
+                       test_blk_wz_unknown_flags_all,
+                       "Write zeroes with all flag bits set (unknown flags)",
+                       VIRTIO_SPEC_V1_2, "5.2.6.2",
+                       1ULL << VIRTIO_BLK_F_WRITE_ZEROES, 0);
