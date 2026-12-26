@@ -62,6 +62,8 @@ static test_result_t test_fill_ring_completely(struct virtio_dev *dev,
     return vv_kick_and_wait(dev, vr, 0, 2000);
 }
 
-REGISTER_TEST(T0065, VIRTIO_PCI_DEVICE_BLK, test_fill_ring_completely,
-              "Fill ring completely (queue_size indirect buffers)",
-              VIRTIO_SPEC_V1_2, "2.7.7");
+REGISTER_TEST_REQUIRES(T0065, VIRTIO_PCI_DEVICE_BLK,
+                       test_fill_ring_completely,
+                       "Fill ring completely (queue_size indirect buffers)",
+                       VIRTIO_SPEC_V1_2, "2.7.7",
+                       1ULL << VIRTIO_F_INDIRECT_DESC, 0);
