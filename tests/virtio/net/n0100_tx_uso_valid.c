@@ -30,6 +30,9 @@ static test_result_t test_net_tx_uso_valid(struct virtio_dev *dev,
     return vv_submit_and_wait(dev, vr, 0);
 }
 
-REGISTER_TEST_Q(N0100, VIRTIO_PCI_DEVICE_NET, test_net_tx_uso_valid,
-                "TX USO with valid USOv4 parameters",
-                VIRTIO_SPEC_V1_3, "5.1.6.2", 1);
+REGISTER_TEST_Q_REQUIRES(N0100, VIRTIO_PCI_DEVICE_NET,
+                         test_net_tx_uso_valid,
+                         "TX USO with valid USOv4 parameters",
+                         VIRTIO_SPEC_V1_3, "5.1.6.2", 1,
+                         (1ULL << VIRTIO_NET_F_CSUM) |
+                         (1ULL << VIRTIO_NET_F_HOST_USO), 2);
