@@ -29,6 +29,8 @@ static test_result_t test_blk_wz_num_sectors_max(struct virtio_dev *dev,
     return vv_submit_and_wait(dev, vr, 0);
 }
 
-REGISTER_TEST(B0102, VIRTIO_PCI_DEVICE_BLK, test_blk_wz_num_sectors_max,
-              "Write zeroes with num_sectors == UINT32_MAX",
-              VIRTIO_SPEC_V1_2, "5.2.6.1");
+REGISTER_TEST_REQUIRES(B0102, VIRTIO_PCI_DEVICE_BLK,
+                      test_blk_wz_num_sectors_max,
+                      "Write zeroes with num_sectors == UINT32_MAX",
+                      VIRTIO_SPEC_V1_2, "5.2.6.1",
+                      1ULL << VIRTIO_BLK_F_WRITE_ZEROES, 0);
