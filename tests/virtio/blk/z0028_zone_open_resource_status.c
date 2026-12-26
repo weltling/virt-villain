@@ -53,7 +53,8 @@ static test_result_t test_blk_zone_open_resource_status(struct virtio_dev *dev,
     return TEST_PASS;
 }
 
-REGISTER_TEST(Z0028, VIRTIO_PCI_DEVICE_BLK,
-              test_blk_zone_open_resource_status,
-              "zone open beyond the limit returns ZONE_OPEN_RESOURCE",
-              VIRTIO_SPEC_V1_3, "5.2.6.6");
+REGISTER_TEST_REQUIRES(Z0028, VIRTIO_PCI_DEVICE_BLK,
+                       test_blk_zone_open_resource_status,
+                       "zone open beyond the limit returns ZONE_OPEN_RESOURCE",
+                       VIRTIO_SPEC_V1_3, "5.2.6.6",
+                       1ULL << VIRTIO_BLK_F_ZONED, 0);
