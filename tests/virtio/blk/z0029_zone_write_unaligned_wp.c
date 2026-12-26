@@ -41,7 +41,8 @@ static test_result_t test_blk_zone_write_unaligned_wp(struct virtio_dev *dev,
     return TEST_PASS;
 }
 
-REGISTER_TEST(Z0029, VIRTIO_PCI_DEVICE_BLK,
-              test_blk_zone_write_unaligned_wp,
-              "unaligned write to a zone returns ZONE_UNALIGNED_WP",
-              VIRTIO_SPEC_V1_3, "5.2.6.6");
+REGISTER_TEST_REQUIRES(Z0029, VIRTIO_PCI_DEVICE_BLK,
+                       test_blk_zone_write_unaligned_wp,
+                       "unaligned write to a zone returns ZONE_UNALIGNED_WP",
+                       VIRTIO_SPEC_V1_3, "5.2.6.6",
+                       1ULL << VIRTIO_BLK_F_ZONED, 0);
