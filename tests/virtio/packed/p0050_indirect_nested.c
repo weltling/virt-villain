@@ -42,7 +42,8 @@ static test_result_t test_packed_indirect_nested(
     return TEST_PASS;
 }
 
-REGISTER_TEST_PACKED(P0050, VIRTIO_PCI_DEVICE_BLK,
+REGISTER_TEST_PACKED_REQUIRES(P0050, VIRTIO_PCI_DEVICE_BLK,
                      test_packed_indirect_nested,
                      "Packed indirect table with nested INDIRECT entry",
-                     VIRTIO_SPEC_V1_2, "2.8.7");
+                     VIRTIO_SPEC_V1_2, "2.8.7",
+                     1ULL << VIRTIO_F_INDIRECT_DESC);
