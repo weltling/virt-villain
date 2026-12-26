@@ -22,6 +22,7 @@
 #include "rig/util.h"
 
 #define NVME_CLASS 0x010802
+#define NVME_CAP_LOW 0x00
 #define NVME_CAP_HIGH 0x04
 #define NVME_CC 0x14
 #define NVME_CSTS 0x1c
@@ -43,7 +44,7 @@ struct controller {
     struct rig_irq irq;
     uint32_t *submission, *completion;
     void *data;
-    unsigned stride, next;
+    unsigned stride, next, queue_entries, ready_timeout_ms, completion_phase;
     uint8_t msix;
     uint64_t vector_control, pending;
     char error[MACHINE_ERROR_SIZE];
@@ -68,7 +69,7 @@ static void reg_write_address(const struct controller *nvme, unsigned offset, vo
 
 static int ready(const struct controller *nvme, uint32_t wanted)
 {
-    for (unsigned waited = 0; waited < TIMEOUT_MS; ++waited) {
+    for (unsigned waited = 0; waited < nvme->ready_timeout_ms; ++waited) {
         if ((reg_read(nvme, NVME_CSTS) & 1) == wanted)
             return 1;
         usleep(1000);
@@ -78,37 +79,67 @@ static int ready(const struct controller *nvme, uint32_t wanted)
 
 static int start(struct controller *nvme)
 {
+    uint32_t cap_low = reg_read(nvme, NVME_CAP_LOW);
+    uint32_t cap_high = reg_read(nvme, NVME_CAP_HIGH);
+    unsigned max_entries = (cap_low & 0xFFFF) + 1;
+    unsigned mpsmin = (cap_high >> 16) & 0xF;
+    unsigned mpsmax = (cap_high >> 20) & 0xF;
+    unsigned timeout = (cap_low >> 24) & 0xFF;
+
+    if (max_entries < 2) {
+        snprintf(nvme->error, sizeof(nvme->error),
+                 "CAP.MQES supports fewer than two admin queue entries");
+        return 1;
+    }
+    if (mpsmin > mpsmax || mpsmin != 0) {
+        snprintf(nvme->error, sizeof(nvme->error),
+                 "CAP.MPSMIN/MAX do not support 4 KiB pages");
+        return 1;
+    }
+
+    nvme->queue_entries = max_entries < QUEUE_ENTRIES
+                        ? max_entries : QUEUE_ENTRIES;
+    nvme->ready_timeout_ms = (timeout ? timeout : 1) * 500;
+    nvme->stride = 4u << (cap_high & 0xF);
+    nvme->next = 0;
+    nvme->completion_phase = 1;
     nvme->submission = rig_alloc_pages(1);
     nvme->completion = rig_alloc_pages(1);
     nvme->data = rig_alloc_pages(1);
-    nvme->stride = 4u << (reg_read(nvme, NVME_CAP_HIGH) & 0xf);
     reg_write(nvme, NVME_CC, 0);
     if (!ready(nvme, 0))
-        return 0;
-    reg_write(nvme, NVME_AQA, (QUEUE_ENTRIES - 1) << 16 | (QUEUE_ENTRIES - 1));
+        return -1;
+    reg_write(nvme, NVME_AQA,
+              (nvme->queue_entries - 1) << 16 | (nvme->queue_entries - 1));
     reg_write_address(nvme, NVME_ASQ, nvme->submission);
     reg_write_address(nvme, NVME_ACQ, nvme->completion);
     reg_write(nvme, NVME_CC, NVME_CC_VALUE);
-    return ready(nvme, 1);
+    return ready(nvme, 1) ? 0 : -1;
 }
 
 /* Run one Identify Controller command by polling. Return 1 when it succeeded. */
 static int identify(struct controller *nvme)
 {
-    volatile uint32_t *status = nvme->completion + 4 * nvme->next + 3;
-    uint32_t *command = nvme->submission + 16 * nvme->next;
+    unsigned entry = nvme->next;
+    unsigned phase = nvme->completion_phase;
+    volatile uint32_t *status = nvme->completion + 4 * entry + 3;
+    uint32_t *command = nvme->submission + 16 * entry;
     uint64_t data = rig_virt_to_phys(nvme->data);
     memset(command, 0, 64);
-    command[0] = NVME_IDENTIFY | (nvme->next + 1) << 16;
+    command[0] = NVME_IDENTIFY | (entry + 1) << 16;
     command[6] = (uint32_t)data;
     command[7] = (uint32_t)(data >> 32);
     command[10] = 1;
-    ++nvme->next;
+    nvme->next = (entry + 1) % nvme->queue_entries;
+    if (!nvme->next)
+        nvme->completion_phase ^= 1;
     __sync_synchronize();
     reg_write(nvme, NVME_DOORBELLS, nvme->next);
-    for (unsigned waited = 0; waited < TIMEOUT_MS && !(*status & 0x10000); ++waited)
+    for (unsigned waited = 0;
+         waited < TIMEOUT_MS && ((*status >> 16) & 1) != phase;
+         ++waited)
         usleep(1000);
-    return (*status & 0x10000) && !(*status >> 17);
+    return ((*status >> 16) & 1) == phase && !(*status >> 17);
 }
 
 /* Tell the controller that every completion was seen. */
@@ -202,7 +233,10 @@ static int prepare(struct controller *nvme)
         snprintf(error, size, "cannot map the controller at 0x%" PRIx64, bar.address);
         return -1;
     }
-    if (!start(nvme)) {
+    int start_result = start(nvme);
+    if (start_result > 0)
+        return 1;
+    if (start_result < 0) {
         snprintf(error, size, "the NVMe controller does not become ready");
         return -1;
     }
@@ -250,6 +284,8 @@ static test_result_t msix_delivery(void *context)
     }
     rig_irq_close(&nvme.irq);
     machine_probes_release(probes, count);
+    if (status > 0)
+        TSKIP("%s", nvme.error);
     if (status < 0)
         TINFRA("%s", nvme.error);
     return failures ? TEST_FAIL : TEST_PASS;
