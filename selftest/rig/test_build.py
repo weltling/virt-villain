@@ -121,7 +121,8 @@ class BuildTests(unittest.TestCase):
                     self.assertNotIn(target, result.stdout)
 
     def test_make_goals_share_outputs_and_metadata(self):
-        self.make("init")
+        result = self.make("init", "V=1")
+        self.assertIn("-D_FORTIFY_SOURCE=2", result.stdout)
         suite = self.load()
         self.assertEqual(suite.binary, self.root / "target/guest/init")
         self.assertTrue(suite.binary.is_file())
@@ -151,8 +152,9 @@ class BuildTests(unittest.TestCase):
         self.assertFalse((self.root / "target").exists())
 
     def test_explicit_compiler_and_flag_overrides_are_forwarded(self):
-        result = self.make("init", "CC=gcc", "CFLAGS=-static -O0 -Wall -Werror", "V=1")
-        self.assertIn("gcc -static -O0 -Wall -Werror", result.stdout)
+        result = self.make("init", "CC=gcc", "CFLAGS=-static -O2 -O0 -Wall -Werror", "V=1")
+        self.assertIn("gcc -static -O2 -O0 -Wall -Werror", result.stdout)
+        self.assertNotIn("-D_FORTIFY_SOURCE", result.stdout)
 
     def test_invalid_compiler_produces_a_failing_build(self):
         with self.assertRaises(subprocess.CalledProcessError):

@@ -2,7 +2,7 @@
 
 ## Shared rules
 
-Keep tests deterministic. Avoid timing dependent assertions. C code builds statically with `-Wall -Wextra -Werror`. Python follows `.flake8`. Run `make selftest` and `make lint` for changes to shared behavior.
+Keep tests deterministic. Avoid timing dependent assertions. C code builds statically with `-Wall -Wextra -Werror`. The Makefile requests `_FORTIFY_SOURCE=2` for optimized C builds. Fortify checks require libc support. Python follows `.flake8`. Run `make selftest` and `make lint` for changes to shared behavior.
 
 Use one logical change per commit. Subjects use `<area>: <Subject>` with a capital letter after the prefix. Test subjects use `tests: <ID> <Short description>`. Wrap commit bodies at 72 columns. All commits require sign off with `git commit -s` under the Developer Certificate of Origin.
 

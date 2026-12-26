@@ -7,6 +7,7 @@ RIG_ARCH ?= $(if $(findstring aarch64,$(shell $(CC) -dumpmachine 2>/dev/null)),a
 RIG_ARCH := $(RIG_ARCH)
 export RIG_ARCH
 CFLAGS ?= -static -O2 -Wall -Wextra -Werror
+fortify_cppflags = $(if $(filter-out -O0,$(lastword $(filter -O%,$(1)))),-U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=2)
 LDFLAGS ?= -static
 STRIP ?= strip
 V ?= 0
@@ -29,9 +30,9 @@ $(1): $(patsubst %.c,$(2)/%.o,$(3))
 	@mkdir -p $$(dir $$@)
 	$$(Q)$$(CC) $$(CFLAGS) $$(LDFLAGS) -o $$@ $$^
 
-$(2)/%.o: %.c
+$(2)/%.o: %.c Makefile
 	@mkdir -p $$(dir $$@)
-	$$(Q)$$(CC) $$(CFLAGS) -MMD -MP $(4) -c -o $$@ $$<
+	$$(Q)$$(CC) $$(CFLAGS) -MMD -MP $(4) $$(call fortify_cppflags,$$(CFLAGS) $(4)) -c -o $$@ $$<
 
 -include $(patsubst %.c,$(2)/%.d,$(3))
 endef
@@ -149,9 +150,9 @@ $(VIRTIO_TARGET)/oracle: $(VIRTIO_ORACLE_OBJS) $(VIRTIO_ORACLE_CAT_STAMP)
 	@mkdir -p $(dir $@)
 	$(Q)$(CC) $(CFLAGS) $(LDFLAGS) $(VIRTIO_ORACLE_WRAPFLAGS) -o $@ $(VIRTIO_ORACLE_OBJS) -lpthread
 
-$(VIRTIO_ORACLE_OBJDIR)/%.o: %.c
+$(VIRTIO_ORACLE_OBJDIR)/%.o: %.c Makefile
 	@mkdir -p $(dir $@)
-	$(Q)$(CC) $(CFLAGS) -MMD -MP $(VIRTIO_ORACLE_CPPFLAGS) -c -o $@ $<
+	$(Q)$(CC) $(CFLAGS) -MMD -MP $(VIRTIO_ORACLE_CPPFLAGS) $(call fortify_cppflags,$(CFLAGS)) -c -o $@ $<
 
 -include $(patsubst %.c,$(VIRTIO_ORACLE_OBJDIR)/%.d,$(VIRTIO_ORACLE_SRCS))
 
@@ -171,8 +172,8 @@ selftest-virtio: selftest/virtio/test_lib
 selftest/virtio/test_lib: selftest/virtio/test_lib.c $(wildcard include/virtio/*.h) \
                         $(wildcard include/rig/*.h) lib/virtio/perf_engine.c \
                         lib/virtio/vring.c lib/virtio/vring_packed.c lib/rig/perf.c \
-                        lib/rig/platform.c lib/rig/util.c
-	$(Q)$(CC) -O2 -Wall -Wextra $(VIRTIO_CPPFLAGS) -o $@ selftest/virtio/test_lib.c \
+                        lib/rig/platform.c lib/rig/util.c Makefile
+	$(Q)$(CC) -O2 -Wall -Wextra $(VIRTIO_CPPFLAGS) $(call fortify_cppflags,-O2) -o $@ selftest/virtio/test_lib.c \
 	  lib/virtio/perf_engine.c lib/virtio/vring.c lib/virtio/vring_packed.c \
 	  lib/rig/perf.c lib/rig/platform.c lib/rig/util.c
 
