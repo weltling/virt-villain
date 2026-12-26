@@ -25,6 +25,8 @@ static test_result_t test_blk_zone_finish(struct virtio_dev *dev,
     return vv_submit_and_wait(dev, vr, 0);
 }
 
-REGISTER_TEST(Z0018, VIRTIO_PCI_DEVICE_BLK, test_blk_zone_finish,
-              "Zone finish command",
-              VIRTIO_SPEC_V1_3, "5.2.6");
+REGISTER_TEST_REQUIRES(Z0018, VIRTIO_PCI_DEVICE_BLK,
+                       test_blk_zone_finish,
+                       "Zone finish command",
+                       VIRTIO_SPEC_V1_3, "5.2.6",
+                       1ULL << VIRTIO_BLK_F_ZONED, 0);
