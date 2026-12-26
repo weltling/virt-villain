@@ -7,17 +7,14 @@
  */
 #include "virtio/virtio_test.h"
 
-static test_result_t test_net_rss_overflow(struct virtio_dev *dev)
+static test_result_t test_net_rss_overflow(struct virtio_dev *dev,
+                                           struct vring *vr)
 {
     volatile struct virtio_pci_common_cfg *cfg = dev->common;
 
     /* Need ctrl queue */
     if (cfg->num_queues < 3)
         return TEST_SKIP;
-
-    struct vring ctrlvr;
-    vring_alloc(&ctrlvr, 16);
-    vring_attach(dev, &ctrlvr, 2);
 
     /* Ctrl header */
     struct virtio_net_ctrl_hdr *ctrl = rig_alloc_pages(1);
@@ -37,16 +34,18 @@ static test_result_t test_net_rss_overflow(struct virtio_dev *dev)
     uint8_t *ack = rig_alloc_pages(1);
     *ack = 0xFF;
 
-    vv_desc(&ctrlvr, 0, ctrl, sizeof(*ctrl), VRING_DESC_F_NEXT, 1);
-    vv_desc(&ctrlvr, 1, rss, sizeof(*rss), VRING_DESC_F_NEXT, 2);
-    vv_desc(&ctrlvr, 2, ack, 1, VRING_DESC_F_WRITE, 0);
-    vring_raw_set_avail(&ctrlvr, 0, 0);
-    vring_raw_set_avail_idx(&ctrlvr, 1);
+    vv_desc(vr, 0, ctrl, sizeof(*ctrl), VRING_DESC_F_NEXT, 1);
+    vv_desc(vr, 1, rss, sizeof(*rss), VRING_DESC_F_NEXT, 2);
+    vv_desc(vr, 2, ack, 1, VRING_DESC_F_WRITE, 0);
+    vring_raw_set_avail(vr, 0, 0);
+    vring_raw_set_avail_idx(vr, 1);
 
-    return vv_kick_and_wait(dev, &ctrlvr, 2, VV_TIMEOUT_MS);
+    return vv_kick_and_wait(dev, vr, vr->queue, VV_TIMEOUT_MS);
 }
 
-REGISTER_TEST_DEV_REQUIRES(N0072, VIRTIO_PCI_DEVICE_NET, test_net_rss_overflow,
-                  "RSS indirection_table_mask beyond table size",
-                  VIRTIO_SPEC_V1_2, "5.1.6.5.8",
-                  0, 3);
+REGISTER_TEST_Q_REQUIRES(N0072, VIRTIO_PCI_DEVICE_NET, test_net_rss_overflow,
+                         "RSS indirection_table_mask beyond table size",
+                         VIRTIO_SPEC_V1_2, "5.1.6.5.8", VV_QUEUE_LAST,
+                         (1ULL << VIRTIO_NET_F_RSS) |
+                         (1ULL << VIRTIO_NET_F_MQ) |
+                         (1ULL << VIRTIO_NET_F_CTRL_VQ), 3);
