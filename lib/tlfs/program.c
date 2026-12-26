@@ -41,7 +41,7 @@ struct trap_frame {
 
 #define TRAP_CODE __attribute__((used, noinline, no_stack_protector, section("tlfs_program_trap")))
 
-TRAP_CODE static void program_trap(struct trap_frame *frame)
+TLFS_GUEST_CODE TRAP_CODE static void program_trap(struct trap_frame *frame)
 {
     struct tlfs_state *state;
     uint32_t lo, hi, vector = (uint32_t)frame->vector;
@@ -98,6 +98,7 @@ TRAP_CODE static void program_trap(struct trap_frame *frame)
 }
 
 /* One entry of STUB_SIZE bytes for each vector, followed by the common path. */
+TLFS_GUEST_CODE
 __attribute__((used, naked, no_stack_protector, section("tlfs_program_entry")))
 static void program_entry(void)
 {
@@ -140,6 +141,7 @@ static void program_entry(void)
     exit_guest(state, (result)); \
 } while (0)
 
+TLFS_GUEST_CODE
 __attribute__((used, noinline, no_stack_protector, section("tlfs_program_start")))
 static void program_start(uint32_t vp)
 {
@@ -181,6 +183,7 @@ static void program_start(uint32_t vp)
 }
 
 /* First instructions of VP1 after HvStartVirtualProcessor. See start_input(). */
+TLFS_GUEST_CODE
 __attribute__((used, naked, no_stack_protector, section("tlfs_program_vp1")))
 static void program_vp1(void)
 {

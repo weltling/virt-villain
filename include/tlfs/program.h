@@ -194,17 +194,19 @@ enum { SHARED_HOST = 11, SHARED_HOST_RESULT, SHARED_RESETS, SHARED_ASSIST = 14 }
 /* Initial value of register i in hypercall_dump(), which counts RBX, RBP, RSI, RDI, R9 to R15. */
 #define DUMP_PATTERN(i) (UINT64_C(0x5a5a5a5a00000000) + (i))
 
-#pragma GCC target("general-regs-only")
-#pragma GCC optimize("no-jump-tables", "no-tree-switch-conversion", \
-                     "no-tree-loop-distribute-patterns")
+#define TLFS_GUEST_CODE \
+    __attribute__((target("general-regs-only"), \
+                   optimize("no-jump-tables", "no-tree-switch-conversion", \
+                            "no-tree-loop-distribute-patterns")))
 
-#define TLFS_INLINE static inline __attribute__((always_inline))
+#define TLFS_INLINE static inline TLFS_GUEST_CODE __attribute__((always_inline))
 
 #define TLFS_DATA ((struct tlfs_state_data *)(uintptr_t)TLFS_STATE_DATA)
 #define SHARED (TLFS_DATA->shared)
 
 #define TLFS_GUEST(id) \
     extern const uint8_t __start_tlfs_##id[], __stop_tlfs_##id[]; \
+    TLFS_GUEST_CODE \
     __attribute__((used, noinline, no_stack_protector, section("tlfs_" #id))) \
     static void guest_##id(struct tlfs_state *state __attribute__((unused)), \
                            uint32_t vp __attribute__((unused)))

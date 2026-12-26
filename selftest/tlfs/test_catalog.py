@@ -63,6 +63,7 @@ class CatalogTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as work:
             sources = [ROOT / "lib/tlfs/program.c", *programs]
             subprocess.run(["gcc", "-static", "-O2", "-Wall", "-Wextra", "-Werror",
+                            "-U_FORTIFY_SOURCE", "-D_FORTIFY_SOURCE=2",
                             "-I", str(ROOT / "include"), "-c", *map(str, sources)],
                            cwd=work, check=True)
             for source in sources:
