@@ -11,15 +11,9 @@
 static test_result_t test_net_ctrl_mac_table_oversized(struct virtio_dev *dev,
                                                        struct vring *vr)
 {
-    (void)vr;
     volatile struct virtio_pci_common_cfg *cfg = dev->common;
     if (cfg->num_queues < 3)
         return TEST_SKIP;
-
-    /* Control queue is typically queue 2 for single-pair net */
-    struct vring cvr;
-    vring_alloc(&cvr, 16);
-    vring_attach(dev, &cvr, 2);
 
     struct virtio_net_ctrl_hdr *hdr = rig_alloc_pages(1);
     uint8_t *data = rig_alloc_pages(1);
@@ -35,17 +29,18 @@ static test_result_t test_net_ctrl_mac_table_oversized(struct virtio_dev *dev,
 
     *ack = 0xFF;
 
-    vv_desc(&cvr, 0, hdr, sizeof(*hdr), VRING_DESC_F_NEXT, 1);
-    vv_desc(&cvr, 1, data, PAGE_SIZE, VRING_DESC_F_NEXT, 2);
-    vv_desc(&cvr, 2, ack, 1, VRING_DESC_F_WRITE, 0);
+    vv_desc(vr, 0, hdr, sizeof(*hdr), VRING_DESC_F_NEXT, 1);
+    vv_desc(vr, 1, data, PAGE_SIZE, VRING_DESC_F_NEXT, 2);
+    vv_desc(vr, 2, ack, 1, VRING_DESC_F_WRITE, 0);
 
-    vring_raw_set_avail(&cvr, 0, 0);
-    vring_raw_set_avail_idx(&cvr, 1);
+    vring_raw_set_avail(vr, 0, 0);
+    vring_raw_set_avail_idx(vr, 1);
 
-    return vv_kick_and_wait(dev, &cvr, 2, VV_TIMEOUT_MS);
+    return vv_kick_and_wait(dev, vr, vr->queue, VV_TIMEOUT_MS);
 }
 
-REGISTER_TEST_REQUIRES(N0053, VIRTIO_PCI_DEVICE_NET, test_net_ctrl_mac_table_oversized,
-              "CTRL_MAC TABLE_SET with oversized entry count",
-              VIRTIO_SPEC_V1_2, "5.1.6.5.4",
-              0, 3);
+REGISTER_TEST_Q_REQUIRES(N0053, VIRTIO_PCI_DEVICE_NET,
+                         test_net_ctrl_mac_table_oversized,
+                         "CTRL_MAC TABLE_SET with oversized entry count",
+                         VIRTIO_SPEC_V1_2, "5.1.6.5.4", VV_QUEUE_LAST,
+                         (1ULL << VIRTIO_NET_F_CTRL_VQ), 3);
