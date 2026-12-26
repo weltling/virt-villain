@@ -93,6 +93,8 @@ static test_result_t test_packed_multi_wrap(struct virtio_dev *dev,
     TREJECT("no device response within timeout");
 }
 
-REGISTER_TEST_PACKED(P0028, VIRTIO_PCI_DEVICE_BLK, test_packed_multi_wrap,
+REGISTER_TEST_PACKED_REQUIRES(P0028, VIRTIO_PCI_DEVICE_BLK,
+                    test_packed_multi_wrap,
     "Multiple packed ring wraps (3x queue_size sequential requests)",
-    VIRTIO_SPEC_V1_2, "2.8.21");
+    VIRTIO_SPEC_V1_2, "2.8.21",
+    1ULL << VIRTIO_F_INDIRECT_DESC);
