@@ -39,6 +39,8 @@ static test_result_t test_blk_zone_open_limit(struct virtio_dev *dev,
     return vv_kick_and_wait(dev, vr, 0, VV_TIMEOUT_MS);
 }
 
-REGISTER_TEST(Z0014, VIRTIO_PCI_DEVICE_BLK, test_blk_zone_open_limit,
-              "Open more zones than max_open_zones allows",
-              VIRTIO_SPEC_V1_3, "5.2.6.6");
+REGISTER_TEST_REQUIRES(Z0014, VIRTIO_PCI_DEVICE_BLK,
+                       test_blk_zone_open_limit,
+                       "Open more zones than max_open_zones allows",
+                       VIRTIO_SPEC_V1_3, "5.2.6.6",
+                       1ULL << VIRTIO_BLK_F_ZONED, 0);
