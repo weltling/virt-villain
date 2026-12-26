@@ -31,6 +31,7 @@ static test_result_t test(struct virtio_dev *dev, struct vring *vr)
     return vv_kick_and_wait(dev, vr, 0, VV_TIMEOUT_MS);
 }
 
-REGISTER_TEST_Q(F0036, VIRTIO_PCI_DEVICE_FS, test,
-                "FUSE init with NOTIFICATION_DATA offered",
-                VIRTIO_SPEC_V1_4, "5.11.4", 1);
+REGISTER_TEST_Q_REQUIRES(F0036, VIRTIO_PCI_DEVICE_FS, test,
+                         "FUSE init with NOTIFICATION_DATA offered",
+                         VIRTIO_SPEC_V1_4, "5.11.4", 1,
+                         1ULL << VIRTIO_F_NOTIFICATION_DATA, 2);
