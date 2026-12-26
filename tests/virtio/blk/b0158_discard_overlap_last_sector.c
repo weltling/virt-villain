@@ -45,6 +45,8 @@ static test_result_t test_blk_discard_overlap_last(struct virtio_dev *dev,
     return r;
 }
 
-REGISTER_TEST(B0158, VIRTIO_PCI_DEVICE_BLK, test_blk_discard_overlap_last,
-              "DISCARD segment straddling the last sector",
-              VIRTIO_SPEC_V1_2, "5.2.6.2");
+REGISTER_TEST_REQUIRES(B0158, VIRTIO_PCI_DEVICE_BLK,
+                      test_blk_discard_overlap_last,
+                      "DISCARD segment straddling the last sector",
+                      VIRTIO_SPEC_V1_2, "5.2.6.2",
+                      1ULL << VIRTIO_BLK_F_DISCARD, 0);
