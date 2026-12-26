@@ -49,6 +49,7 @@ static test_result_t test_indirect_too_many(struct virtio_dev *dev,
     return vv_submit_and_wait(dev, vr, 0);
 }
 
-REGISTER_TEST(T0064, VIRTIO_PCI_DEVICE_BLK, test_indirect_too_many,
-              "Indirect table with more entries than queue_size",
-              VIRTIO_SPEC_V1_2, "2.7.5.3");
+REGISTER_TEST_REQUIRES(T0064, VIRTIO_PCI_DEVICE_BLK, test_indirect_too_many,
+                       "Indirect table with more entries than queue_size",
+                       VIRTIO_SPEC_V1_2, "2.7.5.3",
+                       1ULL << VIRTIO_F_INDIRECT_DESC, 0);
