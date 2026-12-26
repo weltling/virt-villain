@@ -8,15 +8,21 @@
  */
 #include "virtio/virtio_test.h"
 
-static test_result_t test_net_ctrl_concurrent(struct virtio_dev *dev,
-                                              struct vring *vr)
+static test_result_t test_net_ctrl_concurrent(struct virtio_dev *dev)
 {
-    (void)vr;
     volatile struct virtio_pci_common_cfg *cfg = dev->common;
 
-    /* Need RX(0), TX(1), and ctrl queue (typically queue 2 for 1 pair) */
+    /* Need RX(0), TX(1), and a control queue */
     if (cfg->num_queues < 3)
         return TEST_SKIP;
+
+    unsigned __int128 features =
+        (1ULL << VIRTIO_NET_F_CTRL_VQ) |
+        (1ULL << VIRTIO_NET_F_CTRL_RX);
+    if (virtio_pci_init_features(dev, features) < 0)
+        TFAIL("device reinitialization failed");
+
+    uint16_t ctrl_q = cfg->num_queues - 1;
 
     /* Set up RX queue (0) */
     struct vring rxvr;
@@ -28,10 +34,13 @@ static test_result_t test_net_ctrl_concurrent(struct virtio_dev *dev,
     vring_alloc(&txvr, 16);
     vring_attach(dev, &txvr, 1);
 
-    /* Set up ctrl queue (2) */
+    /* Set up the last queue as the control queue */
     struct vring ctrlvr;
     vring_alloc(&ctrlvr, 16);
-    vring_attach(dev, &ctrlvr, 2);
+    vring_attach(dev, &ctrlvr, ctrl_q);
+
+    cfg->device_status |= VIRTIO_STATUS_DRIVER_OK;
+    __sync_synchronize();
 
     /* Post RX buffer */
     uint8_t *rxbuf = rig_alloc_pages(1);
@@ -72,7 +81,7 @@ static test_result_t test_net_ctrl_concurrent(struct virtio_dev *dev,
     __sync_synchronize();
     virtio_pci_kick(dev, 0);
     virtio_pci_kick(dev, 1);
-    virtio_pci_kick(dev, 2);
+    virtio_pci_kick(dev, ctrl_q);
 
     /* Wait for at least TX and ctrl to complete */
     int elapsed = 0;
@@ -85,8 +94,11 @@ static test_result_t test_net_ctrl_concurrent(struct virtio_dev *dev,
             tx_done = 1;
         if (!ctrl_done && ctrlvr.used->idx != 0)
             ctrl_done = 1;
-        if (tx_done && ctrl_done)
+        if (tx_done && ctrl_done) {
+            if (*ctrl_ack != VIRTIO_NET_OK)
+                TFAIL("PROMISC status %u", *ctrl_ack);
             return TEST_PASS;
+        }
         elapsed += step;
     }
 
@@ -94,10 +106,12 @@ static test_result_t test_net_ctrl_concurrent(struct virtio_dev *dev,
     uint8_t status = cfg->device_status;
     if (status == 0)
         TWEDGED("status == 0");
-    TREJECT("no device response within timeout");
+    TFAIL("timeout waiting for TX=%d and control=%d", tx_done, ctrl_done);
 }
 
-REGISTER_TEST_REQUIRES(N0070, VIRTIO_PCI_DEVICE_NET, test_net_ctrl_concurrent,
-              "Control command concurrent with active RX and TX",
-              VIRTIO_SPEC_V1_2, "5.1.6.5",
-              0, 3);
+REGISTER_TEST_DEV_REQUIRES(N0070, VIRTIO_PCI_DEVICE_NET,
+                           test_net_ctrl_concurrent,
+                           "Control command concurrent with active RX and TX",
+                           VIRTIO_SPEC_V1_2, "5.1.6.5",
+                           (1ULL << VIRTIO_NET_F_CTRL_VQ) |
+                           (1ULL << VIRTIO_NET_F_CTRL_RX), 3);
