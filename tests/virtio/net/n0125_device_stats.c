@@ -24,9 +24,14 @@ static test_result_t test(struct virtio_dev *dev, struct vring *vr)
     vv_desc(vr, 1, ack, 1, VRING_DESC_F_WRITE, 0);
     vring_raw_set_avail(vr, 0, 0);
     vring_raw_set_avail_idx(vr, 1);
-    return vv_kick_and_wait(dev, vr, 0, VV_TIMEOUT_MS);
+    VV_TRY(vv_kick_and_wait(dev, vr, 0, VV_TIMEOUT_MS));
+    if (*ack != VIRTIO_NET_OK)
+        TFAIL("DEVICE_STATS GET status %u", *ack);
+    return TEST_PASS;
 }
 
-REGISTER_TEST_Q(N0125, VIRTIO_PCI_DEVICE_NET, test,
-                "DEVICE_STATS GET ctrl command",
-                VIRTIO_SPEC_V1_4, "5.1.4", VV_QUEUE_LAST);
+REGISTER_TEST_Q_REQUIRES(N0125, VIRTIO_PCI_DEVICE_NET, test,
+                         "DEVICE_STATS GET ctrl command",
+                         VIRTIO_SPEC_V1_4, "5.1.4", VV_QUEUE_LAST,
+                         VV_FEATURE_BIT(VIRTIO_NET_F_DEVICE_STATS) |
+                         (1ULL << VIRTIO_NET_F_CTRL_VQ), 3);
