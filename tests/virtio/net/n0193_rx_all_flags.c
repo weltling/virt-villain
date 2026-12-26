@@ -19,6 +19,8 @@ static test_result_t test_net_rx_all_flags(struct virtio_dev *dev,
     return vv_submit_and_wait(dev, vr, 0);
 }
 
-REGISTER_TEST_Q(N0193, VIRTIO_PCI_DEVICE_NET, test_net_rx_all_flags,
-                "Receive descriptor with contradictory flags",
-                VIRTIO_SPEC_V1_2, "2.7.5", 0);
+REGISTER_TEST_Q_REQUIRES(N0193, VIRTIO_PCI_DEVICE_NET,
+                         test_net_rx_all_flags,
+                         "Receive descriptor with contradictory flags",
+                         VIRTIO_SPEC_V1_2, "2.7.5", 0,
+                         1ULL << VIRTIO_F_INDIRECT_DESC, 2);
