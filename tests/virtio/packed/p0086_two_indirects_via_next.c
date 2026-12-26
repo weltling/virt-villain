@@ -26,7 +26,8 @@ static test_result_t test_packed_two_indirects_via_next(struct virtio_dev *dev,
     return vv_kick_and_wait_packed(dev, vr, 0, a0, w0, VV_TIMEOUT_MS);
 }
 
-REGISTER_TEST_PACKED(P0086, VIRTIO_PCI_DEVICE_BLK,
+REGISTER_TEST_PACKED_REQUIRES(P0086, VIRTIO_PCI_DEVICE_BLK,
                      test_packed_two_indirects_via_next,
                      "Packed two indirect descriptors chained via NEXT",
-                     VIRTIO_SPEC_V1_2, "2.8.6");
+                     VIRTIO_SPEC_V1_2, "2.8.6",
+                     1ULL << VIRTIO_F_INDIRECT_DESC);
