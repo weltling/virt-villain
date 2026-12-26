@@ -30,7 +30,8 @@ static test_result_t test_packed_indirect_other_queue_desc(struct virtio_dev *de
     return vv_kick_and_wait_packed(dev, vr, 0, a0, w0, VV_TIMEOUT_MS);
 }
 
-REGISTER_TEST_PACKED(P0084, VIRTIO_PCI_DEVICE_BLK,
+REGISTER_TEST_PACKED_REQUIRES(P0084, VIRTIO_PCI_DEVICE_BLK,
                      test_packed_indirect_other_queue_desc,
                      "Packed indirect table in another queue's descriptor ring",
-                     VIRTIO_SPEC_V1_2, "2.8.6");
+                     VIRTIO_SPEC_V1_2, "2.8.6",
+                     1ULL << VIRTIO_F_INDIRECT_DESC);
