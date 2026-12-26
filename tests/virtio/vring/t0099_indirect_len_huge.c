@@ -27,6 +27,7 @@ static test_result_t test_vring_indirect_huge(struct virtio_dev *dev,
     return vv_submit_and_wait(dev, vr, 0);
 }
 
-REGISTER_TEST(T0099, VIRTIO_PCI_DEVICE_BLK, test_vring_indirect_huge,
-              "Indirect table length huge multiple of qsize",
-              VIRTIO_SPEC_V1_2, "2.7.5.3");
+REGISTER_TEST_REQUIRES(T0099, VIRTIO_PCI_DEVICE_BLK, test_vring_indirect_huge,
+                       "Indirect table length huge multiple of qsize",
+                       VIRTIO_SPEC_V1_2, "2.7.5.3",
+                       1ULL << VIRTIO_F_INDIRECT_DESC, 0);
