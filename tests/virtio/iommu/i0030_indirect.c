@@ -41,6 +41,7 @@ static test_result_t test_iommu_indirect(struct virtio_dev *dev,
     return vv_submit_and_wait(dev, vr, 0);
 }
 
-REGISTER_TEST(I0030, VIRTIO_PCI_DEVICE_IOMMU, test_iommu_indirect,
-              "Submit request through indirect descriptor",
-              VIRTIO_SPEC_V1_2, "2.7.5.3.1");
+REGISTER_TEST_REQUIRES(I0030, VIRTIO_PCI_DEVICE_IOMMU, test_iommu_indirect,
+                       "Submit request through indirect descriptor",
+                       VIRTIO_SPEC_V1_2, "2.7.5.3.1",
+                       1ULL << VIRTIO_F_INDIRECT_DESC, 0);
