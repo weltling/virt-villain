@@ -22,6 +22,8 @@ static test_result_t test_packed_indirect_next(struct virtio_dev *dev,
                                    VV_TIMEOUT_MS);
 }
 
-REGISTER_TEST_PACKED(P0040, VIRTIO_PCI_DEVICE_BLK, test_packed_indirect_next,
+REGISTER_TEST_PACKED_REQUIRES(P0040, VIRTIO_PCI_DEVICE_BLK,
+                     test_packed_indirect_next,
                      "INDIRECT and NEXT set on the same packed descriptor",
-                     VIRTIO_SPEC_V1_2, "2.8.6");
+                     VIRTIO_SPEC_V1_2, "2.8.6",
+                     1ULL << VIRTIO_F_INDIRECT_DESC);
