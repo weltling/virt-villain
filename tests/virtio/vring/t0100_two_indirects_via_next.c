@@ -33,6 +33,7 @@ static test_result_t test_vring_two_indirects(struct virtio_dev *dev,
     return vv_submit_and_wait(dev, vr, 0);
 }
 
-REGISTER_TEST(T0100, VIRTIO_PCI_DEVICE_BLK, test_vring_two_indirects,
-              "Two indirect tables linked via NEXT",
-              VIRTIO_SPEC_V1_2, "2.7.5.3");
+REGISTER_TEST_REQUIRES(T0100, VIRTIO_PCI_DEVICE_BLK, test_vring_two_indirects,
+                       "Two indirect tables linked via NEXT",
+                       VIRTIO_SPEC_V1_2, "2.7.5.3",
+                       1ULL << VIRTIO_F_INDIRECT_DESC, 0);
