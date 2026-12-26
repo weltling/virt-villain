@@ -77,6 +77,8 @@ static test_result_t test_packed_used_len(struct virtio_dev *dev,
     TREJECT("no device response within timeout");
 }
 
-REGISTER_TEST_PACKED(P0027, VIRTIO_PCI_DEVICE_BLK, test_packed_used_len,
+REGISTER_TEST_PACKED_REQUIRES(P0027, VIRTIO_PCI_DEVICE_BLK,
+                    test_packed_used_len,
     "Packed used completion len must not exceed writable buffer",
-    VIRTIO_SPEC_V1_2, "2.8.8");
+    VIRTIO_SPEC_V1_2, "2.8.8",
+    1ULL << VIRTIO_F_INDIRECT_DESC);
