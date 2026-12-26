@@ -30,6 +30,8 @@ static test_result_t test_blk_status_write_indirect(struct virtio_dev *dev,
     return vv_kick_expect_reject(dev, vr, VV_TIMEOUT_MS);
 }
 
-REGISTER_TEST(B0213, VIRTIO_PCI_DEVICE_BLK, test_blk_status_write_indirect,
-              "Status descriptor with WRITE and INDIRECT flags combined",
-              VIRTIO_SPEC_V1_2, "5.2.6");
+REGISTER_TEST_REQUIRES(B0213, VIRTIO_PCI_DEVICE_BLK,
+                       test_blk_status_write_indirect,
+                       "Status descriptor with WRITE and INDIRECT flags combined",
+                       VIRTIO_SPEC_V1_2, "5.2.6",
+                       1ULL << VIRTIO_F_INDIRECT_DESC, 0);
