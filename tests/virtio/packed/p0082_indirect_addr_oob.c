@@ -22,7 +22,8 @@ static test_result_t test_packed_indirect_addr_oob(struct virtio_dev *dev,
     return vv_kick_and_wait_packed(dev, vr, 0, a0, w0, VV_TIMEOUT_MS);
 }
 
-REGISTER_TEST_PACKED(P0082, VIRTIO_PCI_DEVICE_BLK,
+REGISTER_TEST_PACKED_REQUIRES(P0082, VIRTIO_PCI_DEVICE_BLK,
                      test_packed_indirect_addr_oob,
                      "Packed indirect table address beyond guest RAM",
-                     VIRTIO_SPEC_V1_2, "2.8.6");
+                     VIRTIO_SPEC_V1_2, "2.8.6",
+                     1ULL << VIRTIO_F_INDIRECT_DESC);
