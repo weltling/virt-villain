@@ -47,6 +47,7 @@ static test_result_t test_indirect_and_next(struct virtio_dev *dev,
     return vv_submit_and_wait(dev, vr, 0);
 }
 
-REGISTER_TEST(T0017, VIRTIO_PCI_DEVICE_BLK, test_indirect_and_next,
-              "Both INDIRECT and NEXT flags set",
-              VIRTIO_SPEC_V1_2, "2.7.5.3");
+REGISTER_TEST_REQUIRES(T0017, VIRTIO_PCI_DEVICE_BLK, test_indirect_and_next,
+                       "Both INDIRECT and NEXT flags set",
+                       VIRTIO_SPEC_V1_2, "2.7.5.3",
+                       1ULL << VIRTIO_F_INDIRECT_DESC, 0);
