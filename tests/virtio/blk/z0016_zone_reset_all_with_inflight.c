@@ -38,6 +38,8 @@ static test_result_t test_zone_reset_all_inflight(struct virtio_dev *dev,
     return vv_kick_and_wait_n(dev, vr, 0, 2, VV_TIMEOUT_MS);
 }
 
-REGISTER_TEST(Z0016, VIRTIO_PCI_DEVICE_BLK, test_zone_reset_all_inflight,
-              "ZONE_RESET_ALL with a queued ZONE_APPEND",
-              VIRTIO_SPEC_V1_3, "5.2.6");
+REGISTER_TEST_REQUIRES(Z0016, VIRTIO_PCI_DEVICE_BLK,
+                       test_zone_reset_all_inflight,
+                       "ZONE_RESET_ALL with a queued ZONE_APPEND",
+                       VIRTIO_SPEC_V1_3, "5.2.6",
+                       1ULL << VIRTIO_BLK_F_ZONED, 0);
