@@ -55,7 +55,7 @@ Shared fixtures and ABI definitions live in `lib/mshv` and `include/mshv`. Share
 
 Put tests that use the same assertions and guest probes on both providers in `tests/tlfs/common`. Put tests that require a specific provider interface in `tests/tlfs/<provider>`. The build and catalog include the common directory and the selected provider directory.
 
-Use the next free TL ID across all directories. Record the specification version and section in `REGISTER_TLFS_TEST(...)` and explain the requirement in the header comment. Build with `make tlfs` and select the provider with `./run tlfs --provider <provider> <TEST_ID>`.
+Use the next free TL ID across all directories. Record the specification version and section in `REGISTER_TLFS_TEST(...)` and explain the requirement in the header comment. Write the guest code with `TLFS_GUEST(...)` from `include/tlfs/program.h`, which describes its restrictions. Build with `make tlfs` and select the provider with `./run tlfs --provider <provider> <TEST_ID>`.
 
 ## Machine
 
