@@ -26,6 +26,8 @@ static test_result_t test_zone_reset_all_nonzero(struct virtio_dev *dev,
     return vv_submit_and_wait(dev, vr, 0);
 }
 
-REGISTER_TEST(Z0012, VIRTIO_PCI_DEVICE_BLK, test_zone_reset_all_nonzero,
-              "ZONE_RESET_ALL with sector != 0 (MUST be zero)",
-              VIRTIO_SPEC_V1_3, "5.2.6.6");
+REGISTER_TEST_REQUIRES(Z0012, VIRTIO_PCI_DEVICE_BLK,
+                       test_zone_reset_all_nonzero,
+                       "ZONE_RESET_ALL with sector != 0 (MUST be zero)",
+                       VIRTIO_SPEC_V1_3, "5.2.6.6",
+                       1ULL << VIRTIO_BLK_F_ZONED, 0);
