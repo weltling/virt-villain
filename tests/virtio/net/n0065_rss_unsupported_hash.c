@@ -10,7 +10,8 @@
  */
 #include "virtio/virtio_test.h"
 
-static test_result_t test_rss_unsupported_hash(struct virtio_dev *dev)
+static test_result_t test_rss_unsupported_hash(struct virtio_dev *dev,
+                                               struct vring *vr)
 {
     volatile struct virtio_pci_common_cfg *cfg = dev->common;
 
@@ -20,12 +21,6 @@ static test_result_t test_rss_unsupported_hash(struct virtio_dev *dev)
     uint16_t nq = cfg->num_queues;
     if (nq < 3)
         return TEST_SKIP;
-
-    uint16_t ctrl_q = nq - 1;
-
-    struct vring cvr;
-    vring_alloc(&cvr, 16);
-    vring_attach(dev, &cvr, ctrl_q);
 
     struct virtio_net_ctrl_hdr *ctrl = rig_alloc_pages(1);
     uint8_t *rss_buf = rig_alloc_pages(1);
@@ -56,16 +51,19 @@ static test_result_t test_rss_unsupported_hash(struct virtio_dev *dev)
     uint16_t rss_len = 13 + 40;
     *ack = 0xFF;
 
-    vv_desc(&cvr, 0, ctrl, sizeof(*ctrl), VRING_DESC_F_NEXT, 1);
-    vv_desc(&cvr, 1, rss_buf, rss_len, VRING_DESC_F_NEXT, 2);
-    vv_desc(&cvr, 2, ack, 1, VRING_DESC_F_WRITE, 0);
+    vv_desc(vr, 0, ctrl, sizeof(*ctrl), VRING_DESC_F_NEXT, 1);
+    vv_desc(vr, 1, rss_buf, rss_len, VRING_DESC_F_NEXT, 2);
+    vv_desc(vr, 2, ack, 1, VRING_DESC_F_WRITE, 0);
 
-    vring_raw_set_avail(&cvr, 0, 0);
-    vring_raw_set_avail_idx(&cvr, 1);
+    vring_raw_set_avail(vr, 0, 0);
+    vring_raw_set_avail_idx(vr, 1);
 
-    return vv_kick_and_wait(dev, &cvr, ctrl_q, VV_TIMEOUT_MS);
+    return vv_kick_and_wait(dev, vr, vr->queue, VV_TIMEOUT_MS);
 }
 
-REGISTER_TEST_DEV(N0065, VIRTIO_PCI_DEVICE_NET, test_rss_unsupported_hash,
-                  "RSS_CONFIG with all hash_types bits set (unsupported flags)",
-                  VIRTIO_SPEC_V1_2, "5.1.6.5.7.2");
+REGISTER_TEST_Q_REQUIRES(N0065, VIRTIO_PCI_DEVICE_NET,
+                         test_rss_unsupported_hash,
+                         "RSS_CONFIG with all hash_types bits set (unsupported flags)",
+                         VIRTIO_SPEC_V1_2, "5.1.6.5.7.2", VV_QUEUE_LAST,
+                         (1ULL << VIRTIO_NET_F_RSS) |
+                         (1ULL << VIRTIO_NET_F_CTRL_VQ), 3);
