@@ -27,6 +27,7 @@ static test_result_t test_blk_discard_bad_len(struct virtio_dev *dev,
     return vv_submit_and_wait(dev, vr, 0);
 }
 
-REGISTER_TEST(B0015, VIRTIO_PCI_DEVICE_BLK, test_blk_discard_bad_len,
-              "DISCARD with data length not multiple of 16",
-              VIRTIO_SPEC_V1_2, "5.2.6");
+REGISTER_TEST_REQUIRES(B0015, VIRTIO_PCI_DEVICE_BLK, test_blk_discard_bad_len,
+                       "DISCARD with data length not multiple of 16",
+                       VIRTIO_SPEC_V1_2, "5.2.6",
+                       1ULL << VIRTIO_BLK_F_DISCARD, 0);
