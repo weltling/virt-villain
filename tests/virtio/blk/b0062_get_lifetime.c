@@ -24,6 +24,7 @@ static test_result_t test_get_lifetime(struct virtio_dev *dev,
     return vv_submit_and_wait(dev, vr, 0);
 }
 
-REGISTER_TEST(B0062, VIRTIO_PCI_DEVICE_BLK, test_get_lifetime,
-              "VIRTIO_BLK_T_GET_LIFETIME command",
-              VIRTIO_SPEC_V1_2, "5.2.6.3");
+REGISTER_TEST_REQUIRES(B0062, VIRTIO_PCI_DEVICE_BLK, test_get_lifetime,
+                       "VIRTIO_BLK_T_GET_LIFETIME command",
+                       VIRTIO_SPEC_V1_2, "5.2.6.3",
+                       1ULL << VIRTIO_BLK_F_LIFETIME, 0);
