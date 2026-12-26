@@ -15,23 +15,9 @@
 static test_result_t test_net_announce_ack_clears(struct virtio_dev *dev,
                                                   struct vring *vr)
 {
-    volatile struct virtio_pci_common_cfg *cfg = dev->common;
-
-    (void)vr;
-
-    if (!virtio_pci_feature_offered(dev, VIRTIO_NET_F_STATUS))
-        return TEST_SKIP;
-    if (!(cfg->device_feature & (1U << VIRTIO_NET_F_GUEST_ANNOUNCE)))
-        return TEST_SKIP;
-
     if (!dev->device_cfg ||
         dev->device_cfg_length < VIRTIO_NET_CFG_STATUS_OFFSET + 2)
         return TEST_SKIP;
-
-    struct vring ctrl_vr;
-    vring_alloc(&ctrl_vr, 64);
-    /* control queue is the last queue */
-    vring_attach(dev, &ctrl_vr, (uint16_t)(cfg->num_queues - 1));
 
     struct virtio_net_ctrl_hdr *hdr = rig_alloc_pages(1);
     uint8_t *ack = rig_alloc_pages(1);
@@ -40,12 +26,12 @@ static test_result_t test_net_announce_ack_clears(struct virtio_dev *dev,
     hdr->command = VIRTIO_NET_CTRL_ANNOUNCE_ACK;
     *ack = 0xFF;
 
-    vv_desc(&ctrl_vr, 0, hdr, sizeof(*hdr), VRING_DESC_F_NEXT, 1);
-    vv_desc(&ctrl_vr, 1, ack, 1, VRING_DESC_F_WRITE, 0);
-    vring_raw_set_avail(&ctrl_vr, 0, 0);
-    vring_raw_set_avail_idx(&ctrl_vr, 1);
+    vv_desc(vr, 0, hdr, sizeof(*hdr), VRING_DESC_F_NEXT, 1);
+    vv_desc(vr, 1, ack, 1, VRING_DESC_F_WRITE, 0);
+    vring_raw_set_avail(vr, 0, 0);
+    vring_raw_set_avail_idx(vr, 1);
 
-    VV_TRY(vv_kick_and_wait(dev, &ctrl_vr, cfg->num_queues - 1, VV_TIMEOUT_MS));
+    VV_TRY(vv_kick_and_wait(dev, vr, vr->queue, VV_TIMEOUT_MS));
 
     /* After ACK the status announce bit must be clear */
     volatile uint16_t *status = (volatile uint16_t *)(
@@ -57,7 +43,10 @@ static test_result_t test_net_announce_ack_clears(struct virtio_dev *dev,
     return TEST_PASS;
 }
 
-REGISTER_TEST_REQUIRES(N0082, VIRTIO_PCI_DEVICE_NET, test_net_announce_ack_clears,
-              "ANNOUNCE_ACK leaves announce bit clear",
-              VIRTIO_SPEC_V1_2, "5.1.6.6",
-              (1ULL << VIRTIO_NET_F_GUEST_ANNOUNCE) | (1ULL << VIRTIO_NET_F_STATUS), 0);
+REGISTER_TEST_Q_REQUIRES(N0082, VIRTIO_PCI_DEVICE_NET,
+                         test_net_announce_ack_clears,
+                         "ANNOUNCE_ACK leaves announce bit clear",
+                         VIRTIO_SPEC_V1_2, "5.1.6.6", VV_QUEUE_LAST,
+                         (1ULL << VIRTIO_NET_F_GUEST_ANNOUNCE) |
+                         (1ULL << VIRTIO_NET_F_STATUS) |
+                         (1ULL << VIRTIO_NET_F_CTRL_VQ), 3);
