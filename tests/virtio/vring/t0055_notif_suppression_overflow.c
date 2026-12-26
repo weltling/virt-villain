@@ -39,6 +39,8 @@ static test_result_t test_notif_suppression_overflow(struct virtio_dev *dev,
     return vv_kick_and_wait(dev, vr, 0, VV_TIMEOUT_MS);
 }
 
-REGISTER_TEST(T0055, VIRTIO_PCI_DEVICE_BLK, test_notif_suppression_overflow,
-              "Notification suppression with wrapping event idx",
-              VIRTIO_SPEC_V1_2, "2.7.13");
+REGISTER_TEST_REQUIRES(T0055, VIRTIO_PCI_DEVICE_BLK,
+                       test_notif_suppression_overflow,
+                       "Notification suppression with wrapping event idx",
+                       VIRTIO_SPEC_V1_2, "2.7.13",
+                       1ULL << VIRTIO_F_EVENT_IDX, 0);
