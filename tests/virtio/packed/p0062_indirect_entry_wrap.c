@@ -50,6 +50,8 @@ static test_result_t test_packed_indirect_entry_wrap(struct virtio_dev *dev,
                                    check_wrap, VV_TIMEOUT_MS);
 }
 
-REGISTER_TEST_PACKED(P0062, VIRTIO_PCI_DEVICE_BLK, test_packed_indirect_entry_wrap,
+REGISTER_TEST_PACKED_REQUIRES(P0062, VIRTIO_PCI_DEVICE_BLK,
+                     test_packed_indirect_entry_wrap,
                      "Wrapping entry inside a packed indirect table",
-                     VIRTIO_SPEC_V1_2, "2.8.6");
+                     VIRTIO_SPEC_V1_2, "2.8.6",
+                     1ULL << VIRTIO_F_INDIRECT_DESC);
