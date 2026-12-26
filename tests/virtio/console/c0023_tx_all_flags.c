@@ -21,6 +21,8 @@ static test_result_t test_console_tx_all_flags(struct virtio_dev *dev,
     return vv_submit_and_wait(dev, vr, 0);
 }
 
-REGISTER_TEST_Q(C0023, VIRTIO_PCI_DEVICE_CONSOLE, test_console_tx_all_flags,
-                "Console transmit with NEXT|WRITE|INDIRECT flags",
-                VIRTIO_SPEC_V1_2, "2.7.5.3.1", 1);
+REGISTER_TEST_Q_REQUIRES(C0023, VIRTIO_PCI_DEVICE_CONSOLE,
+                         test_console_tx_all_flags,
+                         "Console transmit with NEXT|WRITE|INDIRECT flags",
+                         VIRTIO_SPEC_V1_2, "2.7.5.3.1", 1,
+                         1ULL << VIRTIO_F_INDIRECT_DESC, 2);
