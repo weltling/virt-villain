@@ -24,7 +24,8 @@ static test_result_t test_console_tx_indirect_self(struct virtio_dev *dev,
     return vv_submit_and_wait(dev, vr, 0);
 }
 
-REGISTER_TEST_Q(C0020, VIRTIO_PCI_DEVICE_CONSOLE,
-                test_console_tx_indirect_self,
-                "Console transmit nested indirect",
-                VIRTIO_SPEC_V1_2, "2.7.7", 1);
+REGISTER_TEST_Q_REQUIRES(C0020, VIRTIO_PCI_DEVICE_CONSOLE,
+                         test_console_tx_indirect_self,
+                         "Console transmit nested indirect",
+                         VIRTIO_SPEC_V1_2, "2.7.7", 1,
+                         1ULL << VIRTIO_F_INDIRECT_DESC, 2);
