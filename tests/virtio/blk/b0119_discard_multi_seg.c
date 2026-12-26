@@ -8,9 +8,22 @@
  */
 #include "virtio/virtio_test.h"
 
+/* max_discard_seg offset in virtio_blk_config: byte 44 (uint32) */
+#define CFG_MAX_DISCARD_SEG_OFF 44
+
 static test_result_t test_blk_discard_max_segments(struct virtio_dev *dev,
                                                    struct vring *vr)
 {
+    if (!dev->device_cfg ||
+        dev->device_cfg_length < CFG_MAX_DISCARD_SEG_OFF + sizeof(uint32_t))
+        return TEST_SKIP;
+
+    volatile uint32_t *max_seg =
+        (volatile uint32_t *)((uint8_t *)dev->device_cfg +
+                              CFG_MAX_DISCARD_SEG_OFF);
+    if (*max_seg < 2)
+        TSKIP("device supports fewer than two discard segments");
+
     struct virtio_blk_outhdr *hdr = blk_hdr(VIRTIO_BLK_T_DISCARD, 0);
     /* Pack multiple discard segments into one buffer */
     struct virtio_blk_discard_write_zeroes *segs = rig_alloc_pages(1);
@@ -30,9 +43,14 @@ static test_result_t test_blk_discard_max_segments(struct virtio_dev *dev,
     vv_desc(vr, 1, segs, sizeof(*segs) * 2, VRING_DESC_F_NEXT, 2);
     vv_desc(vr, 2, status, 1, VRING_DESC_F_WRITE, 0);
 
-    return vv_submit_and_wait(dev, vr, 0);
+    VV_TRY(vv_submit_and_wait(dev, vr, 0));
+    if (*status != VIRTIO_BLK_S_OK)
+        TFAIL("DISCARD returned status %u, expected OK", *status);
+    return TEST_PASS;
 }
 
-REGISTER_TEST(B0119, VIRTIO_PCI_DEVICE_BLK, test_blk_discard_max_segments,
-              "Discard with multiple segments",
-              VIRTIO_SPEC_V1_2, "5.2.6.2");
+REGISTER_TEST_REQUIRES(B0119, VIRTIO_PCI_DEVICE_BLK,
+                       test_blk_discard_max_segments,
+                       "Discard with multiple segments",
+                       VIRTIO_SPEC_V1_2, "5.2.6.2",
+                       1ULL << VIRTIO_BLK_F_DISCARD, 0);
