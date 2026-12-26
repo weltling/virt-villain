@@ -36,6 +36,8 @@ static test_result_t test_blk_write_zeroes_capacity_boundary(
     return vv_submit_and_wait(dev, vr, 0);
 }
 
-REGISTER_TEST(B0138, VIRTIO_PCI_DEVICE_BLK, test_blk_write_zeroes_capacity_boundary,
-              "Write-zeroes spanning last sector at capacity boundary",
-              VIRTIO_SPEC_V1_2, "5.2.6.1");
+REGISTER_TEST_REQUIRES(B0138, VIRTIO_PCI_DEVICE_BLK,
+                      test_blk_write_zeroes_capacity_boundary,
+                      "Write-zeroes spanning last sector at capacity boundary",
+                      VIRTIO_SPEC_V1_2, "5.2.6.1",
+                      1ULL << VIRTIO_BLK_F_WRITE_ZEROES, 0);
