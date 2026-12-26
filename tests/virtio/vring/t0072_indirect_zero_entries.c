@@ -24,6 +24,7 @@ static test_result_t test_indirect_zero_valid(struct virtio_dev *dev,
     return vv_submit_and_wait(dev, vr, 0);
 }
 
-REGISTER_TEST(T0072, VIRTIO_PCI_DEVICE_BLK, test_indirect_zero_valid,
-              "Indirect table with all-zero descriptor entries",
-              VIRTIO_SPEC_V1_2, "2.7.5.3");
+REGISTER_TEST_REQUIRES(T0072, VIRTIO_PCI_DEVICE_BLK, test_indirect_zero_valid,
+                       "Indirect table with all-zero descriptor entries",
+                       VIRTIO_SPEC_V1_2, "2.7.5.3",
+                       1ULL << VIRTIO_F_INDIRECT_DESC, 0);
