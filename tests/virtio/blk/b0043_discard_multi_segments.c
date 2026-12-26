@@ -43,6 +43,8 @@ static test_result_t test_blk_discard_multi_segments(struct virtio_dev *dev,
     return vv_submit_and_wait(dev, vr, 0);
 }
 
-REGISTER_TEST(B0043, VIRTIO_PCI_DEVICE_BLK, test_blk_discard_multi_segments,
-              "DISCARD with 4 valid segments (boundary count)",
-              VIRTIO_SPEC_V1_2, "5.2.6.4");
+REGISTER_TEST_REQUIRES(B0043, VIRTIO_PCI_DEVICE_BLK,
+                       test_blk_discard_multi_segments,
+                       "DISCARD with 4 valid segments (boundary count)",
+                       VIRTIO_SPEC_V1_2, "5.2.6.4",
+                       1ULL << VIRTIO_BLK_F_DISCARD, 0);
