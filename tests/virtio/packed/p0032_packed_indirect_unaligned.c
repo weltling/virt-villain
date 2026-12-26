@@ -52,7 +52,8 @@ static test_result_t test_packed_indirect_unaligned(struct virtio_dev *dev,
                                    VV_TIMEOUT_MS);
 }
 
-REGISTER_TEST_PACKED(P0032, VIRTIO_PCI_DEVICE_BLK,
+REGISTER_TEST_PACKED_REQUIRES(P0032, VIRTIO_PCI_DEVICE_BLK,
                      test_packed_indirect_unaligned,
                      "Packed indirect table at non-16-byte aligned address",
-                     VIRTIO_SPEC_V1_2, "2.8.7");
+                     VIRTIO_SPEC_V1_2, "2.8.7",
+                     1ULL << VIRTIO_F_INDIRECT_DESC);
