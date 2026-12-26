@@ -17,6 +17,8 @@ static test_result_t test_rng_indirect_zero_len(struct virtio_dev *dev,
     return vv_submit_and_wait(dev, vr, 0);
 }
 
-REGISTER_TEST(RNG0010, VIRTIO_PCI_DEVICE_RNG, test_rng_indirect_zero_len,
-              "RNG indirect with zero length",
-              VIRTIO_SPEC_V1_2, "2.7.7");
+REGISTER_TEST_REQUIRES(RNG0010, VIRTIO_PCI_DEVICE_RNG,
+                       test_rng_indirect_zero_len,
+                       "RNG indirect with zero length",
+                       VIRTIO_SPEC_V1_2, "2.7.7",
+                       1ULL << VIRTIO_F_INDIRECT_DESC, 0);
