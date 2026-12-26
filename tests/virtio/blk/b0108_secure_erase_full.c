@@ -27,6 +27,8 @@ static test_result_t test_blk_secure_erase_full(struct virtio_dev *dev,
     return vv_submit_and_wait(dev, vr, 0);
 }
 
-REGISTER_TEST(B0108, VIRTIO_PCI_DEVICE_BLK, test_blk_secure_erase_full,
-              "Secure erase with num_sectors == UINT32_MAX (exceeds capacity)",
-              VIRTIO_SPEC_V1_2, "5.2.6.1");
+REGISTER_TEST_REQUIRES(B0108, VIRTIO_PCI_DEVICE_BLK,
+                      test_blk_secure_erase_full,
+                      "Secure erase with num_sectors == UINT32_MAX (exceeds capacity)",
+                      VIRTIO_SPEC_V1_2, "5.2.6.1",
+                      1ULL << VIRTIO_BLK_F_SECURE_ERASE, 0);
