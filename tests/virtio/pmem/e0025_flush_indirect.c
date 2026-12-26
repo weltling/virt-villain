@@ -37,6 +37,8 @@ static test_result_t test_pmem_flush_indirect(struct virtio_dev *dev,
     return vv_submit_and_wait(dev, vr, 0);
 }
 
-REGISTER_TEST(E0025, VIRTIO_PCI_DEVICE_PMEM, test_pmem_flush_indirect,
-              "Pmem flush submitted via indirect descriptor",
-              VIRTIO_SPEC_V1_2, "5.19.6.1");
+REGISTER_TEST_REQUIRES(E0025, VIRTIO_PCI_DEVICE_PMEM,
+                       test_pmem_flush_indirect,
+                       "Pmem flush submitted via indirect descriptor",
+                       VIRTIO_SPEC_V1_2, "5.19.6.1",
+                       1ULL << VIRTIO_F_INDIRECT_DESC, 0);
