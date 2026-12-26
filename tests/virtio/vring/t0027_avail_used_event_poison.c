@@ -36,6 +36,8 @@ static test_result_t test_avail_used_event_poison(struct virtio_dev *dev,
     return vv_kick_and_wait(dev, vr, 0, VV_TIMEOUT_MS);
 }
 
-REGISTER_TEST(T0027, VIRTIO_PCI_DEVICE_BLK, test_avail_used_event_poison,
-              "Poisoned used_event value",
-              VIRTIO_SPEC_V1_2, "2.7.6");
+REGISTER_TEST_REQUIRES(T0027, VIRTIO_PCI_DEVICE_BLK,
+                       test_avail_used_event_poison,
+                       "Poisoned used_event value",
+                       VIRTIO_SPEC_V1_2, "2.7.6",
+                       1ULL << VIRTIO_F_EVENT_IDX, 0);
