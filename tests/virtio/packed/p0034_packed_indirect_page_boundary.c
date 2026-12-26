@@ -42,7 +42,8 @@ static test_result_t test_packed_indirect_page_boundary(struct virtio_dev *dev,
                                    VV_TIMEOUT_MS);
 }
 
-REGISTER_TEST_PACKED(P0034, VIRTIO_PCI_DEVICE_BLK,
+REGISTER_TEST_PACKED_REQUIRES(P0034, VIRTIO_PCI_DEVICE_BLK,
                      test_packed_indirect_page_boundary,
                      "Packed indirect table crossing into the guest memory hole",
-                     VIRTIO_SPEC_V1_2, "2.8.7");
+                     VIRTIO_SPEC_V1_2, "2.8.7",
+                     1ULL << VIRTIO_F_INDIRECT_DESC);
