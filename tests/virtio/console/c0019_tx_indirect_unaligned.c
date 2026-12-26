@@ -17,7 +17,8 @@ static test_result_t test_console_tx_indirect_unaligned(struct virtio_dev *dev,
     return vv_submit_and_wait(dev, vr, 0);
 }
 
-REGISTER_TEST_Q(C0019, VIRTIO_PCI_DEVICE_CONSOLE,
-                test_console_tx_indirect_unaligned,
-                "Console transmit indirect with unaligned length",
-                VIRTIO_SPEC_V1_2, "2.7.7", 1);
+REGISTER_TEST_Q_REQUIRES(C0019, VIRTIO_PCI_DEVICE_CONSOLE,
+                         test_console_tx_indirect_unaligned,
+                         "Console transmit indirect with unaligned length",
+                         VIRTIO_SPEC_V1_2, "2.7.7", 1,
+                         1ULL << VIRTIO_F_INDIRECT_DESC, 2);
