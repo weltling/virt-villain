@@ -25,6 +25,8 @@ static test_result_t test_blk_zone_reset_all(struct virtio_dev *dev,
     return vv_submit_and_wait(dev, vr, 0);
 }
 
-REGISTER_TEST(Z0027, VIRTIO_PCI_DEVICE_BLK, test_blk_zone_reset_all,
-              "Zone RESET_ALL command",
-              VIRTIO_SPEC_V1_3, "5.2.6");
+REGISTER_TEST_REQUIRES(Z0027, VIRTIO_PCI_DEVICE_BLK,
+                       test_blk_zone_reset_all,
+                       "Zone RESET_ALL command",
+                       VIRTIO_SPEC_V1_3, "5.2.6",
+                       1ULL << VIRTIO_BLK_F_ZONED, 0);
