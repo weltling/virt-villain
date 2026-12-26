@@ -33,6 +33,7 @@ static test_result_t test_blk_zone_config(struct virtio_dev *dev)
     return TEST_PASS;
 }
 
-REGISTER_TEST_DEV(Z0023, VIRTIO_PCI_DEVICE_BLK, test_blk_zone_config,
-                  "Read zoned block device config fields",
-                  VIRTIO_SPEC_V1_3, "5.2.4");
+REGISTER_TEST_DEV_REQUIRES(Z0023, VIRTIO_PCI_DEVICE_BLK, test_blk_zone_config,
+                           "Read zoned block device config fields",
+                           VIRTIO_SPEC_V1_3, "5.2.4",
+                           1ULL << VIRTIO_BLK_F_ZONED, 0);
