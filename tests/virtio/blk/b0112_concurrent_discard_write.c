@@ -110,4 +110,4 @@ static test_result_t test_blk_concurrent_discard_write(struct virtio_dev *dev,
 REGISTER_TEST_REQUIRES(B0112, VIRTIO_PCI_DEVICE_BLK, test_blk_concurrent_discard_write,
               "Concurrent discard and write to overlapping sectors",
               VIRTIO_SPEC_V1_2, "5.2.6.2",
-              0, 2);
+              1ULL << VIRTIO_BLK_F_DISCARD, 2);
