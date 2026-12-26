@@ -68,6 +68,8 @@ static test_result_t test_packed_ring_full(struct virtio_dev *dev,
                                    vr->wrap_counter, VV_TIMEOUT_MS);
 }
 
-REGISTER_TEST_PACKED(P0020, VIRTIO_PCI_DEVICE_BLK, test_packed_ring_full,
+REGISTER_TEST_PACKED_REQUIRES(P0020, VIRTIO_PCI_DEVICE_BLK,
+                     test_packed_ring_full,
                      "Packed ring completely full (queue_size in-flight)",
-                     VIRTIO_SPEC_V1_2, "2.8.6");
+                     VIRTIO_SPEC_V1_2, "2.8.6",
+                     1ULL << VIRTIO_F_INDIRECT_DESC);
