@@ -18,7 +18,8 @@ static test_result_t test_console_tx_indirect_zero_len(struct virtio_dev *dev,
     return vv_submit_and_wait(dev, vr, 0);
 }
 
-REGISTER_TEST_Q(C0018, VIRTIO_PCI_DEVICE_CONSOLE,
-                test_console_tx_indirect_zero_len,
-                "Console transmit indirect with zero length",
-                VIRTIO_SPEC_V1_2, "2.7.7", 1);
+REGISTER_TEST_Q_REQUIRES(C0018, VIRTIO_PCI_DEVICE_CONSOLE,
+                         test_console_tx_indirect_zero_len,
+                         "Console transmit indirect with zero length",
+                         VIRTIO_SPEC_V1_2, "2.7.7", 1,
+                         1ULL << VIRTIO_F_INDIRECT_DESC, 2);
