@@ -62,4 +62,4 @@ static test_result_t test_indirect_table_other_queue_desc(struct virtio_dev *dev
 REGISTER_TEST_REQUIRES(T0108, VIRTIO_PCI_DEVICE_BLK, test_indirect_table_other_queue_desc,
               "Indirect table located in another queue's descriptor page",
               VIRTIO_SPEC_V1_2, "2.7.5.3",
-              0, 2);
+              1ULL << VIRTIO_F_INDIRECT_DESC, 2);
