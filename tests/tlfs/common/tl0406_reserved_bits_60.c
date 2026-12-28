@@ -1,0 +1,22 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/* TLFS 6.0b section 3.7 requires the reserved bits of the hypercall input value to be zero. */
+#include "tlfs/program.h"
+
+TLFS_GUEST(TL0406)
+{
+    ENABLE_HYPERCALLS();
+    flush_input(vp, read_cr3(), 0, 1);
+    flush_entry(vp, 0, WINDOW(0));
+    for (unsigned bit = 60; bit <= 63; ++bit) {
+        CHECK_EQ(STATUS(hypercall(CALL_FLUSH_SPACE | UINT64_C(1) << bit, INPUT(vp), 0)),
+                 INVALID_INPUT);
+        CHECK_EQ(STATUS(hypercall(CALL_FLUSH_LIST | CALL_REPS(1) | UINT64_C(1) << bit, INPUT(vp),
+                                  0)), INVALID_INPUT);
+    }
+}
+
+TLFS_PROGRAM_TEST(TL0406, .privileges = TLFS_HV_ACCESS_HYPERCALL, .hypercalls = TLFS_CALL_FLUSH)
+
+REGISTER_TLFS_TEST(TL0406, test,
+                   "Each reserved bit from 60 to 63 fails",
+                   TLFS_SPEC_V6_0B, "3.7");
