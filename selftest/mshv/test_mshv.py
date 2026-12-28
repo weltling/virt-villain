@@ -50,7 +50,9 @@ class FixtureTests(unittest.TestCase):
                        str(ROOT / "lib/mshv/translation.c"),
                        str(ROOT / "lib/rig/io.c"),
                        *(str(source) for source in sorted((ROOT / "tests/mshv").glob("*/*.c"))),
-                       *(str(source) for source in sorted((ROOT / "tests/tlfs/mshv").glob("*.c"))),
+                       *(str(source) for source in sorted((ROOT / "tests/tlfs/mshv").glob("*.c"))
+                         # Guest programs need a child partition that runs.
+                         if "TLFS_GUEST(" not in source.read_text()),
                        "-pthread", "-Wl,--wrap=open,--wrap=close,--wrap=fcntl,--wrap=ioctl",
                        "-Wl,--wrap=getrlimit,--wrap=setrlimit",
                        "-o", str(binary)]

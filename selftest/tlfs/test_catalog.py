@@ -57,7 +57,7 @@ class CatalogTests(unittest.TestCase):
     @unittest.skipUnless(platform.machine() == "x86_64" and shutil.which("gcc")
                          and shutil.which("objdump"), "x86_64 build tools required")
     def test_guest_programs_have_no_external_relocations(self):
-        programs = [path for path in sorted((ROOT / "tests/tlfs/common").glob("*.c"))
+        programs = [path for path in sorted((ROOT / "tests/tlfs").glob("*/*.c"))
                     if "TLFS_GUEST(" in path.read_text()]
         self.assertTrue(programs)
         with tempfile.TemporaryDirectory() as work:
@@ -204,7 +204,8 @@ class CatalogTests(unittest.TestCase):
         sections = ("7.8", "7.10.1", "7.2", "2.4", "9.4", "11.9", "9.4", "9.4", "9.4", "9.4",
                     "9.4", "9.4", "7.9", "7.9", "7.10.1", "7.9", "7.10.2", "2.4", "7.10.1", "7.9")
         expected = {f"TL{i:04}": section for i, section in enumerate(sections, 1)}
-        sources = sorted((ROOT / "tests/tlfs/mshv").glob("*.c"))
+        sources = [path for path in sorted((ROOT / "tests/tlfs/mshv").glob("*.c"))
+                   if "TLFS_GUEST(" not in path.read_text()]
         catalog = source_catalog(sources, "REGISTER_TLFS_TEST", metadata=True,
                                  definitions=[ROOT / "include/tlfs/spec.h"])
         self.assertEqual(set(catalog), set(expected))
