@@ -14,7 +14,8 @@ TLFS_GUEST(TL0170)
     CHECK_EQ(STATUS(result), INVALID_ALIGNMENT);
 }
 
-TLFS_PROGRAM_TEST(TL0170, .privileges = TLFS_HV_ACCESS_HYPERCALL)
+TLFS_PROGRAM_TEST(TL0170, .privileges = TLFS_HV_ACCESS_HYPERCALL,
+                  .call_privileges = TLFS_ACCESS_VP_REGISTERS)
 
 REGISTER_TLFS_TEST(TL0170, test, "Output GPA beyond the GPA space gives INVALID_ALIGNMENT",
                    TLFS_SPEC_V6_0B, "3.12");

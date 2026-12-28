@@ -24,6 +24,7 @@ TLFS_GUEST(TL0166)
 }
 
 TLFS_PROGRAM_TEST(TL0166, .privileges = TLFS_HV_ACCESS_HYPERCALL,
+                  .call_privileges = TLFS_ACCESS_VP_REGISTERS,
                   .features = TLFS_FEATURE_XMM_INPUT | TLFS_FEATURE_XMM_OUTPUT)
 
 REGISTER_TLFS_TEST(TL0166, test,

@@ -20,7 +20,8 @@ TLFS_GUEST(TL0155)
     CHECK_EQ(load(OUTPUT(vp) + 32), read_cr3());
 }
 
-TLFS_PROGRAM_TEST(TL0155, .privileges = TLFS_HV_ACCESS_HYPERCALL)
+TLFS_PROGRAM_TEST(TL0155, .privileges = TLFS_HV_ACCESS_HYPERCALL,
+                  .call_privileges = TLFS_ACCESS_VP_REGISTERS)
 
 REGISTER_TLFS_TEST(TL0155, test,
                    "Rep start index makes the call process only the remaining elements",

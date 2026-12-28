@@ -16,7 +16,8 @@ TLFS_GUEST(TL0154)
     CHECK_EQ(REPS(result), 2);
 }
 
-TLFS_PROGRAM_TEST(TL0154, .privileges = TLFS_HV_ACCESS_HYPERCALL)
+TLFS_PROGRAM_TEST(TL0154, .privileges = TLFS_HV_ACCESS_HYPERCALL,
+                  .call_privileges = TLFS_ACCESS_VP_REGISTERS)
 
 REGISTER_TLFS_TEST(TL0154, test,
                    "List with an invalid element reports the reps completed before it",

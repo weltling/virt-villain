@@ -15,7 +15,8 @@ TLFS_GUEST(TL0302)
     CHECK_EQ(STATUS(get_registers(vp, 1)), INVALID_VP_INDEX);
 }
 
-TLFS_PROGRAM_TEST(TL0302, .privileges = TLFS_HV_ACCESS_HYPERCALL)
+TLFS_PROGRAM_TEST(TL0302, .privileges = TLFS_HV_ACCESS_HYPERCALL,
+                  .call_privileges = TLFS_ACCESS_VP_REGISTERS)
 
 REGISTER_TLFS_TEST(TL0302, test,
                    "HvGetVpRegisters rejects an invalid register name and an unknown VP index",

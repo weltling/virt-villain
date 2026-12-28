@@ -28,7 +28,8 @@ TLFS_GUEST(TL0300)
     CHECK_EQ(load(OUTPUT(vp) + 80), rdmsr(MSR_KERNEL_GS));
 }
 
-TLFS_PROGRAM_TEST(TL0300, .privileges = TLFS_HV_ACCESS_HYPERCALL)
+TLFS_PROGRAM_TEST(TL0300, .privileges = TLFS_HV_ACCESS_HYPERCALL,
+                  .call_privileges = TLFS_ACCESS_VP_REGISTERS)
 
 REGISTER_TLFS_TEST(TL0300, test, "HvGetVpRegisters matches direct reads of CR3 and system MSRs",
                    TLFS_SPEC_V6_0B, "7.10");
