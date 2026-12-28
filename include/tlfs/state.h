@@ -120,6 +120,9 @@ enum tlfs_connection {
 };
 #define TLFS_CONNECTION_ID 0x10
 
+struct tlfs_parent;
+struct parent_message;
+
 struct tlfs_state_setup {
     enum tlfs_state_case scenario;
     uint32_t privileges;
@@ -142,6 +145,11 @@ struct tlfs_state_setup {
     bool synic_overlay;
     /* VP1 waits until the guest starts it. */
     bool startup;
+    /* Parent side of a program on MSHV, see include/tlfs/parent.h. */
+    test_result_t (*prepare)(struct tlfs_parent *parent);
+    test_result_t (*call)(struct tlfs_parent *parent, unsigned vp, unsigned code);
+    test_result_t (*message)(struct tlfs_parent *parent, unsigned vp,
+                             const struct parent_message *message);
     /* Guest code of TLFS_PROGRAM and the file that holds it. */
     const uint8_t *program, *program_end, *program_entry;
     const char *file;

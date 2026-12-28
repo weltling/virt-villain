@@ -50,8 +50,8 @@ def build(root, provider):
                  "lib/tlfs/program.c",
                  f"lib/tlfs/{provider}.c"]
         if provider == "mshv":
-            names += ["lib/mshv/appliance.c", "lib/mshv/lifecycle.c", "lib/mshv/registers.c",
-                      "lib/mshv/translation.c", "lib/rig/io.c"]
+            names += ["lib/tlfs/parent.c", "lib/mshv/appliance.c", "lib/mshv/lifecycle.c",
+                      "lib/mshv/registers.c", "lib/mshv/translation.c", "lib/rig/io.c"]
         return [*(root / name for name in names), *tests(root, provider)]
 
     def cppflags(context):

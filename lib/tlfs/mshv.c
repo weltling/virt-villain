@@ -4,8 +4,7 @@
 #include <sys/ioctl.h>
 #include <sys/mman.h>
 
-#include "tlfs/mshv.h"
-#include "tlfs/program.h"
+#include "tlfs/parent.h"
 
 int tlfs_preflight(void)
 {
@@ -161,103 +160,71 @@ static test_result_t run_state_vp(void *context, unsigned index, unsigned *port,
     return TEST_PASS;
 }
 
-/* Hyper-V calls that place a message or an event flag directly in the SynIC of a child VP. */
-#define CALL_SIGNAL_EVENT_DIRECT 0x00c0
-#define CALL_POST_MESSAGE_DIRECT 0x00c1
-
 struct program_context {
-    int partition, vps[TLFS_STATE_VPS];
-    void *memory;
+    struct tlfs_parent parent;
+    const struct tlfs_state_setup *setup;
 };
 
 static test_result_t serve_program(struct program_context *program, unsigned vp, uint8_t service)
 {
-    struct tlfs_state_data *data =
-        (void *)((uint8_t *)program->memory + TLFS_STATE_DATA - TLFS_STATE_BASE);
-    struct {
-        uint64_t partition;
-        uint32_t vp;
-        uint8_t vtl, padding[3];
-        uint32_t sint;
-        uint8_t message[256];
-        uint32_t padding2;
-    } __attribute__((packed)) message = {
-        .vp = vp, .sint = (uint32_t)data->shared[SHARED_HOST],
-    };
-    struct {
-        uint64_t partition;
-        uint32_t vp;
-        uint8_t vtl, sint;
-        uint16_t flag;
-    } __attribute__((packed)) event = {
-        .vp = vp, .sint = (uint8_t)data->shared[SHARED_HOST], .flag = HOST_EVENT_FLAG,
-    };
-    uint64_t output[1] = {0};
-    struct mshv_root_hvcall call = {
-        .code = CALL_POST_MESSAGE_DIRECT, .in_sz = sizeof(message),
-        .in_ptr = (uintptr_t)&message,
-    };
-    if (service == TLFS_HOST_SIGNAL_EVENT) {
-        call = (struct mshv_root_hvcall){
-            .code = CALL_SIGNAL_EVENT_DIRECT, .in_sz = sizeof(event), .out_sz = sizeof(output),
-            .in_ptr = (uintptr_t)&event, .out_ptr = (uintptr_t)output,
-        };
-    } else if (service == TLFS_HOST_POST_MESSAGE) {
-        const uint32_t type = HOST_MESSAGE_TYPE;
-        const uint64_t port = HOST_MESSAGE_PORT;
-        memcpy(message.message, &type, sizeof(type));
-        message.message[4] = 240;
-        memcpy(message.message + 8, &port, sizeof(port));
-        for (unsigned i = 16; i < sizeof(message.message); ++i)
-            message.message[i] = (uint8_t)i;
-    } else {
+    struct tlfs_parent *parent = &program->parent;
+    unsigned sint = (unsigned)parent->data->shared[SHARED_HOST];
+    uint16_t status;
+    if (service >= TLFS_HOST_PARENT && program->setup->call)
+        return program->setup->call(parent, vp, service - TLFS_HOST_PARENT);
+    if (service == TLFS_HOST_SIGNAL_EVENT)
+        status = parent_signal(parent, vp, sint, HOST_EVENT_FLAG);
+    else if (service == TLFS_HOST_POST_MESSAGE)
+        status = parent_post(parent, vp, sint, HOST_MESSAGE_TYPE, 240);
+    else
         TINFRA("unexpected TLFS program service %u", service);
-    }
-    if (ioctl(program->partition, MSHV_ROOT_HVCALL, &call) != 0 && !call.status) {
-        perror("MSHV_ROOT_HVCALL");
+    if (status == UINT16_MAX)
         return TEST_INFRA;
-    }
-    data->shared[SHARED_HOST_RESULT] = call.status;
+    parent->data->shared[SHARED_HOST_RESULT] = status;
     return TEST_PASS;
+}
+
+/* True when the guest wrote one byte to a port of the TLFS guest protocol. */
+static bool protocol_message(const struct parent_message *message)
+{
+    return message->type == MESSAGE_IO_PORT && message->size >= sizeof(message->io) &&
+           message->io.port_number >= TLFS_EXIT_PORT &&
+           message->io.port_number <= TLFS_STATE_HOST_PORT &&
+           message->header.intercept_access_type == HV_INTERCEPT_ACCESS_WRITE &&
+           (message->io.access_info & 0x1f) == 1;
 }
 
 static test_result_t run_program_vp(void *context, unsigned index, unsigned *port, uint8_t *value)
 {
     struct program_context *program = context;
-    int vp = program->vps[index];
+    struct tlfs_parent *parent = &program->parent;
     while (!tlfs_stopping()) {
         struct mshv_run_vp run = {0};
-        if (ioctl(vp, MSHV_RUN_VP, &run) != 0) {
+        if (ioctl(parent->vps[index], MSHV_RUN_VP, &run) != 0) {
             if (errno == EINTR || errno == EAGAIN)
                 continue;
             perror("MSHV_RUN_VP");
             return TEST_INFRA;
         }
-        struct hv_message message;
+        struct parent_message message;
         memcpy(&message, run.msg_buf, sizeof(message));
-        struct hv_x64_io_port_intercept_message io;
-        if (message.header.message_type != HVMSG_X64_IO_PORT_INTERCEPT ||
-            message.header.payload_size < sizeof(io) ||
-            message.header.payload_size > sizeof(message.payload)) {
-            printf("tlfs-fail VP%u stopped with Hyper-V message=0x%x payload=%u\n", index,
-                   message.header.message_type, message.header.payload_size);
-            return TEST_FAIL;
+        if (!protocol_message(&message)) {
+            if (!program->setup->message)
+                TFAIL("VP%u stopped with Hyper-V message=0x%x payload=%u", index, message.type,
+                      message.size);
+            PARENT_TRY(program->setup->message(parent, index, &message));
+            continue;
         }
-        memcpy(&io, message.payload, sizeof(io));
-        if (io.header.intercept_access_type != HV_INTERCEPT_ACCESS_WRITE ||
-            (io.access_info & 0x1f) != 1)
-            TFAIL("unexpected TLFS program I/O intercept: port=0x%x", io.port_number);
-        *port = io.port_number;
-        *value = (uint8_t)io.rax;
-        if (*port != TLFS_STATE_HOST_PORT)
+        *port = message.io.port_number;
+        *value = (uint8_t)message.io.rax;
+        if (*port != TLFS_STATE_HOST_PORT && *port != TLFS_STATE_YIELD_PORT)
             return TEST_PASS;
-        const struct hv_register_assoc rip = {
-            .name = MSHV_RIP,
-            .value.reg64 = io.header.rip + (io.header.instruction_length_cr8 & 0xf),
-        };
-        if (serve_program(program, index, *value) != TEST_PASS ||
-            mshv_set_registers(vp, index, &rip, 1) != TEST_PASS)
+        /* Complete the OUT so that the VP continues after it. */
+        if (parent_skip(parent, index, &message) != TEST_PASS)
             return TEST_INFRA;
+        if (*port == TLFS_STATE_YIELD_PORT)
+            return TEST_PASS;
+        PARENT_TRY(serve_program(program, index, *value));
     }
     return TEST_INFRA;
 }
@@ -365,9 +332,17 @@ test_result_t tlfs_execute_state(const struct tlfs_state_setup *setup)
             goto out;
     if (setup->scenario == TLFS_PROGRAM) {
         struct program_context program = {
-            .partition = fixture.partition, .vps = {vps[0], vps[1]}, .memory = memory,
+            .parent = {
+                .partition = fixture.partition, .vps = {vps[0], vps[1]}, .memory = memory,
+                .data = (void *)((uint8_t *)memory + TLFS_STATE_DATA - TLFS_STATE_BASE),
+            },
+            .setup = setup,
         };
-        result = tlfs_schedule_program(memory, setup, run_program_vp, &program);
+        result = setup->prepare ? setup->prepare(&program.parent) : TEST_PASS;
+        if (result == TEST_PASS)
+            result = tlfs_schedule_program(memory, setup, run_program_vp, &program);
+        if (parent_unmap_all(&program.parent) != TEST_PASS)
+            result = TEST_INFRA;
     } else {
         result = tlfs_schedule_state(memory, setup->vps, run_state_vp, vps);
     }

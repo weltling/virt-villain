@@ -53,7 +53,11 @@ enum tlfs_eoi { TLFS_EOI_APIC, TLFS_EOI_MSR, TLFS_EOI_NONE, TLFS_EOI_ASSIST };
  * the calling VP. The last one counts the events received over TLFS_CONNECTION_EVENT.
  * SHARED[SHARED_HOST_RESULT] receives the hypercall status or the count.
  */
-enum tlfs_host_call { TLFS_HOST_POST_MESSAGE = 1, TLFS_HOST_SIGNAL_EVENT, TLFS_HOST_READ_EVENTS };
+enum tlfs_host_call {
+    TLFS_HOST_POST_MESSAGE = 1, TLFS_HOST_SIGNAL_EVENT, TLFS_HOST_READ_EVENTS,
+    /* This and all higher values go to the parent function of the test. */
+    TLFS_HOST_PARENT = 0x80,
+};
 /* Contents of the message that TLFS_HOST_POST_MESSAGE sends. */
 #define HOST_MESSAGE_TYPE 0x1234
 #define HOST_MESSAGE_PORT 0x5678
