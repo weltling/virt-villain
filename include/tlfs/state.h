@@ -90,6 +90,7 @@ enum {
 #define TLFS_FEATURE_FREQUENCY (1U << 8)
 #define TLFS_FEATURE_CRASH_MSRS (1U << 10)
 #define TLFS_FEATURE_NPIEP (1U << 12)
+#define TLFS_FEATURE_EXTENDED_RANGES (1U << 14)
 #define TLFS_FEATURE_XMM_OUTPUT (1U << 15)
 #define TLFS_FEATURE_SINT_POLLING (1U << 17)
 #define TLFS_FEATURE_HYPERCALL_LOCK (1U << 18)
@@ -101,6 +102,8 @@ enum {
 #define TLFS_CALL_CLUSTER_IPI (1U << 2)
 #define TLFS_CALL_EX_MASKS (1U << 3)
 #define TLFS_CALL_SWITCH_SPACE (1U << 4)
+/* HvRetargetDeviceInterrupt has no recommendation. The test must handle its absence. */
+#define TLFS_CALL_RETARGET (1U << 5)
 
 enum tlfs_state_mode {
     TLFS_STATE_LONG,

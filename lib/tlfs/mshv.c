@@ -288,8 +288,14 @@ static uint64_t synthetic_features(const struct tlfs_state_setup *setup)
         synthetic |= MSHV_HV_FEATURE_DIRECT_TIMERS;
     if (setup->features & TLFS_FEATURE_XMM_OUTPUT)
         synthetic |= MSHV_HV_FEATURE_FAST_HYPERCALL_OUTPUT;
+    if (setup->features & TLFS_FEATURE_UNHALTED_TIMER)
+        synthetic |= MSHV_HV_FEATURE_UNHALTED_TIMER;
+    if (setup->features & TLFS_FEATURE_EXTENDED_RANGES)
+        synthetic |= MSHV_HV_FEATURE_EXTENDED_GVA_RANGES;
     if (setup->call_privileges & TLFS_ACCESS_START_VP)
         synthetic |= MSHV_HV_FEATURE_START_VP;
+    if (setup->call_privileges & TLFS_ACCESS_VP_REGISTERS)
+        synthetic |= MSHV_HV_FEATURE_VP_REGISTERS;
     if (setup->hypercalls & TLFS_CALL_FLUSH)
         synthetic |= MSHV_HV_FEATURE_FLUSH_HYPERCALLS;
     if (setup->hypercalls & TLFS_CALL_SPIN_WAIT)
@@ -298,6 +304,8 @@ static uint64_t synthetic_features(const struct tlfs_state_setup *setup)
         synthetic |= MSHV_HV_FEATURE_CLUSTER_IPI;
     if (setup->hypercalls & TLFS_CALL_EX_MASKS)
         synthetic |= MSHV_HV_FEATURE_EX_PROCESSOR_MASKS;
+    if (setup->hypercalls & TLFS_CALL_RETARGET)
+        synthetic |= MSHV_HV_FEATURE_RETARGET_INTERRUPT;
     if (setup->call_privileges & TLFS_ACCESS_SIGNAL_EVENTS)
         synthetic |= MSHV_HV_FEATURE_SIGNAL_EVENTS;
     return synthetic;
