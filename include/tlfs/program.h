@@ -211,6 +211,21 @@ enum { SHARED_HOST = 11, SHARED_HOST_RESULT, SHARED_RESETS, SHARED_ASSIST = 14 }
     static void guest_##id(struct tlfs_state *state __attribute__((unused)), \
                            uint32_t vp __attribute__((unused)))
 
+/*
+ * Defines a function that the interrupt handler of the test calls with the vector before the
+ * EOI. An NMI also calls it. Place it before TLFS_GUEST() and install it with SET_HANDLER().
+ */
+#define TLFS_HANDLER(id) \
+    TLFS_GUEST_CODE \
+    __attribute__((used, noinline, no_stack_protector, section("tlfs_" #id))) \
+    static void handler_##id(struct tlfs_state *state __attribute__((unused)), \
+                             uint32_t vector __attribute__((unused)))
+#define SET_HANDLER(id) do { \
+    uint64_t handler_; \
+    __asm__ ("lea %c1(%%rip), %0" : "=r"(handler_) : "i"(handler_##id)); \
+    state->handler = handler_; \
+} while (0)
+
 /* Defines the host function test() that runs TLFS_GUEST(id). Settings initialize the setup. */
 #define TLFS_PROGRAM_TEST(id, ...) \
     static test_result_t test(void *context) \
@@ -219,6 +234,7 @@ enum { SHARED_HOST = 11, SHARED_HOST_RESULT, SHARED_RESETS, SHARED_ASSIST = 14 }
         struct tlfs_state_setup setup = {__VA_ARGS__}; \
         setup.program = __start_tlfs_##id; \
         setup.program_end = __stop_tlfs_##id; \
+        setup.program_entry = (const uint8_t *)guest_##id; \
         setup.file = __FILE__; \
         return tlfs_run_program(setup); \
     }
@@ -412,6 +428,11 @@ TLFS_INLINE void store32(uint64_t address, uint32_t value)
     *(volatile uint32_t *)(uintptr_t)address = value;
 }
 
+TLFS_INLINE void store8(uint64_t address, uint8_t value)
+{
+    *(volatile uint8_t *)(uintptr_t)address = value;
+}
+
 TLFS_INLINE void fill_page(uint64_t address, uint64_t value)
 {
     for (unsigned i = 0; i < TLFS_STATE_PAGE; i += 8)
@@ -491,6 +512,28 @@ TLFS_INLINE void halt(void)
     irq_off(); \
     CHECK_EQ(state->interrupts, before_); \
 } while (0)
+
+/* Port accesses of 1, 2 or 4 bytes. Reads replace only that part of value. */
+TLFS_INLINE void port_out(unsigned size, uint16_t port, uint32_t value)
+{
+    if (size == 1)
+        __asm__ volatile ("outb %b0, %1" :: "a"(value), "d"(port) : "memory");
+    else if (size == 2)
+        __asm__ volatile ("outw %w0, %1" :: "a"(value), "d"(port) : "memory");
+    else
+        __asm__ volatile ("outl %0, %1" :: "a"(value), "d"(port) : "memory");
+}
+
+TLFS_INLINE uint32_t port_in(unsigned size, uint16_t port, uint32_t value)
+{
+    if (size == 1)
+        __asm__ volatile ("inb %1, %b0" : "+a"(value) : "d"(port) : "memory");
+    else if (size == 2)
+        __asm__ volatile ("inw %1, %w0" : "+a"(value) : "d"(port) : "memory");
+    else
+        __asm__ volatile ("inl %1, %0" : "+a"(value) : "d"(port) : "memory");
+    return value;
+}
 
 TLFS_INLINE void host_call(uint8_t service)
 {
@@ -625,14 +668,14 @@ TLFS_INLINE uint64_t hypercall_xmm(struct tlfs_state *state, uint64_t control,
 enum { REG32_EAX, REG32_EBX, REG32_ECX, REG32_EDX, REG32_ESI, REG32_EDI, REG32_EBP };
 
 /*
- * Calls the hypercall page from 32 bit code with state->regs32 and saves the registers there.
+ * Calls the code at address from 32 bit code with state->regs32 and saves the registers there.
  * EBP holds the address of the state. The caller runs in compatibility mode, or in protected
  * mode without paging when unpaged is set.
  */
-TLFS_INLINE void hypercall32(struct tlfs_state *state, uint32_t unpaged)
+TLFS_INLINE void call32(struct tlfs_state *state, uint64_t address, uint32_t unpaged)
 {
     struct tlfs_state *current = state;
-    state->page32 = TLFS_HYPERCALL_PAGE;
+    state->page32 = (uint32_t)address;
     __asm__ volatile (
         "lea -128(%%rsp), %%rsp\n\t"
         "push %%rbx\n\t"
@@ -696,11 +739,131 @@ TLFS_INLINE void hypercall32(struct tlfs_state *state, uint32_t unpaged)
           "cc");
 }
 
+TLFS_INLINE void hypercall32(struct tlfs_state *state, uint32_t unpaged)
+{
+    call32(state, TLFS_HYPERCALL_PAGE, unpaged);
+}
+
 /*
- * Runs the instruction in user mode with IOPL 0 and returns the exception vector, or zero.
- * The operand is in RAX. The test needs .user = true.
+ * Runs the steps of state->paging32 in 32 bit mode with the given CR3 and CR4. The tables must
+ * map the first 2 MiB one to one. Write protection for the supervisor is off meanwhile.
  */
-#define TRY_USER(state, instruction, operand) __extension__ ({ \
+TLFS_INLINE void paging32(struct tlfs_state *state)
+{
+    struct tlfs_state *current = state;
+    state->page32 = TLFS_HYPERCALL_PAGE;
+#define PAGING32(name) offsetof(struct tlfs_state, paging32.name)
+    __asm__ volatile (
+        "lea -128(%%rsp), %%rsp\n\t"
+        "push %%rbx\n\t"
+        "push %%rbp\n\t"
+        "mov %%rsp, %%gs:%c[rsp]\n\t"
+        "mov %[state], %%rbp\n\t"
+        "lea 9f(%%rip), %%rax\n\t"
+        "mov %%eax, %c[far](%%rbp)\n\t"
+        "movl $0x08, %c[far] + 4(%%rbp)\n\t"
+        "pushq $0x20\n\t"
+        "lea 1f(%%rip), %%rax\n\t"
+        "push %%rax\n\t"
+        "lretq\n"
+        ".code32\n"
+        "1:\n\t"
+        "mov %%cr0, %%eax\n\t"
+        "and $0x7ffeffff, %%eax\n\t"
+        "mov %%eax, %%cr0\n\t"
+        "jmp 2f\n"
+        "2:\n\t"
+        "mov $0xc0000080, %%ecx\n\t"
+        "rdmsr\n\t"
+        "mov %%eax, %c[efer](%%ebp)\n\t"
+        "btr $8, %%eax\n\t"
+        "wrmsr\n\t"
+        "mov %%cr4, %%eax\n\t"
+        "mov %%eax, %c[old4](%%ebp)\n\t"
+        "mov %%cr3, %%eax\n\t"
+        "mov %%eax, %c[old3](%%ebp)\n\t"
+        "mov %c[cr4](%%ebp), %%eax\n\t"
+        "mov %%eax, %%cr4\n\t"
+        "mov %c[cr3](%%ebp), %%eax\n\t"
+        "mov %%eax, %%cr3\n\t"
+        "mov %%cr0, %%eax\n\t"
+        "bts $31, %%eax\n\t"
+        "mov %%eax, %%cr0\n\t"
+        "jmp 3f\n"
+        "3:\n\t"
+        "mov %c[address](%%ebp), %%ebx\n\t"
+        "mov (%%ebx), %%eax\n\t"
+        "mov %%eax, %c[before](%%ebp)\n\t"
+        "mov %c[entry](%%ebp), %%ecx\n\t"
+        "mov %c[value](%%ebp), %%eax\n\t"
+        "mov %%eax, (%%ecx)\n\t"
+        "mov %c[toggle](%%ebp), %%edx\n\t"
+        "test %%edx, %%edx\n\t"
+        "jz 4f\n\t"
+        "mov %%cr4, %%eax\n\t"
+        "xor %%edx, %%eax\n\t"
+        "mov %%eax, %%cr4\n\t"
+        "jmp 5f\n"
+        "4:\n\t"
+        "push %%ebp\n\t"
+        "mov %c[regs] + 4(%%ebp), %%ebx\n\t"
+        "mov %c[regs] + 8(%%ebp), %%ecx\n\t"
+        "mov %c[regs] + 12(%%ebp), %%edx\n\t"
+        "mov %c[regs] + 16(%%ebp), %%esi\n\t"
+        "mov %c[regs] + 20(%%ebp), %%edi\n\t"
+        "mov %c[regs](%%ebp), %%eax\n\t"
+        "call *%c[page](%%ebp)\n\t"
+        "pop %%ebp\n\t"
+        "mov %%eax, %c[regs](%%ebp)\n\t"
+        "mov %%edx, %c[regs] + 12(%%ebp)\n"
+        "5:\n\t"
+        "mov %c[address](%%ebp), %%ebx\n\t"
+        "mov (%%ebx), %%eax\n\t"
+        "mov %%eax, %c[after](%%ebp)\n\t"
+        "mov %%cr0, %%eax\n\t"
+        "btr $31, %%eax\n\t"
+        "mov %%eax, %%cr0\n\t"
+        "jmp 6f\n"
+        "6:\n\t"
+        "mov %c[old3](%%ebp), %%eax\n\t"
+        "mov %%eax, %%cr3\n\t"
+        "mov %c[old4](%%ebp), %%eax\n\t"
+        "mov %%eax, %%cr4\n\t"
+        "mov $0xc0000080, %%ecx\n\t"
+        "rdmsr\n\t"
+        "mov %c[efer](%%ebp), %%eax\n\t"
+        "wrmsr\n\t"
+        "mov %%cr0, %%eax\n\t"
+        "or $0x80010000, %%eax\n\t"
+        "mov %%eax, %%cr0\n\t"
+        "jmp 7f\n"
+        "7: ljmp *%c[far](%%ebp)\n"
+        ".code64\n"
+        "9:\n\t"
+        "mov %%gs:%c[rsp], %%rsp\n\t"
+        "pop %%rbp\n\t"
+        "pop %%rbx\n\t"
+        "lea 128(%%rsp), %%rsp"
+        : [state] "+S"(current)
+        : [rsp] "i"(offsetof(struct tlfs_state, user_rsp)),
+          [far] "i"(offsetof(struct tlfs_state, far32)),
+          [regs] "i"(offsetof(struct tlfs_state, regs32)),
+          [page] "i"(offsetof(struct tlfs_state, page32)), [cr3] "i"(PAGING32(cr3)),
+          [cr4] "i"(PAGING32(cr4)), [address] "i"(PAGING32(address)),
+          [entry] "i"(PAGING32(entry)), [value] "i"(PAGING32(value)),
+          [toggle] "i"(PAGING32(toggle)), [before] "i"(PAGING32(before)),
+          [after] "i"(PAGING32(after)), [old3] "i"(PAGING32(saved_cr3)),
+          [old4] "i"(PAGING32(saved_cr4)), [efer] "i"(PAGING32(saved_efer))
+        : "rax", "rcx", "rdx", "rdi", "r8", "r9", "r10", "r11", "r12", "r13", "r14", "r15",
+          "memory", "cc");
+#undef PAGING32
+}
+
+/*
+ * Runs the instruction in user mode with the given RFLAGS and returns the exception vector, or
+ * zero. The operand is in RAX. The test needs .user = true.
+ */
+#define TRY_USER_FLAGS(state, flags, instruction, operand) __extension__ ({ \
     uint64_t rax_ = (operand); \
     (state)->fault = 0; \
     __asm__ volatile ("lea -128(%%rsp), %%rsp\n\t" \
@@ -713,7 +876,7 @@ TLFS_INLINE void hypercall32(struct tlfs_state *state, uint32_t unpaged)
                       "mov %%rcx, %%gs:%c[resume]\n\t" \
                       "pushq $0x33\n\t" \
                       "pushq %[stack]\n\t" \
-                      "pushq $2\n\t" \
+                      "pushq %[rflags]\n\t" \
                       "pushq $0x2b\n\t" \
                       "lea 1f(%%rip), %%rcx\n\t" \
                       "push %%rcx\n\t" \
@@ -728,11 +891,21 @@ TLFS_INLINE void hypercall32(struct tlfs_state *state, uint32_t unpaged)
                       : "+a"(rax_) \
                       : [rsp] "i"(offsetof(struct tlfs_state, user_rsp)), \
                         [rip] "i"(offsetof(struct tlfs_state, user_rip)), TRY_INPUT, \
+                        [rflags] "i"(flags), \
                         [stack] "i"(TLFS_PROGRAM_USER_STACK + TLFS_STATE_PAGE - 64), \
                         [leave] "i"(TLFS_PROGRAM_USER_EXIT) \
                       : "rcx", "rdx", "rsi", "rdi", "r8", "r9", "r10", "r11", "memory", "cc"); \
     (state)->fault; \
 })
+
+/* Runs the instruction in user mode with IOPL 0. */
+#define TRY_USER(state, instruction, operand) TRY_USER_FLAGS(state, 2, instruction, operand)
+
+/* Reads and writes of the MSR in user mode must raise #GP. */
+#define CHECK_USER_GP(msr) do { \
+    CHECK_FAULT(TRY_USER(state, "mov %%eax, %%ecx; rdmsr", (msr)), VECTOR_GP); \
+    CHECK_FAULT(TRY_USER(state, "mov %%eax, %%ecx; mov $0, %%edx; wrmsr", (msr)), VECTOR_GP); \
+} while (0)
 
 #define ENABLE_HYPERCALLS() do { \
     wrmsr(MSR_GUEST_OS_ID, OS_ID); \
@@ -770,6 +943,26 @@ TLFS_INLINE void invlpg(uint64_t address)
     __asm__ volatile ("invlpg (%0)" :: "r"(address) : "memory");
 }
 
+TLFS_INLINE uint32_t cpu_has_pcid(void)
+{
+    uint32_t regs[4];
+    cpuid(1, regs);
+    return regs[2] >> 17 & 1;
+}
+
+/* Sends a fixed interrupt through the local APIC. SHARED[8 + vp] must hold the APIC IDs. */
+#define APIC_ID_REGISTER 0x20
+TLFS_INLINE void share_apic_id(uint32_t vp)
+{
+    SHARED[8 + vp] = apic_read(APIC_ID_REGISTER) >> 24;
+}
+
+TLFS_INLINE void send_ipi(uint32_t target, uint32_t vector)
+{
+    apic_write(APIC_ICR_HIGH, (uint32_t)SHARED[8 + target] << 24);
+    apic_write(APIC_ICR_LOW, 0x4000 | vector);
+}
+
 /* Changes a window mapping without any TLB flush. */
 TLFS_INLINE void map(unsigned index, uint64_t entry)
 {
@@ -792,6 +985,39 @@ TLFS_INLINE uint64_t build_space(unsigned first)
     store(PAGE(first + 1), PAGE(first + 2) | PTE_RW | PTE_USER);
     store(PAGE(first + 2) + 8, PAGE(first + 3) | PTE_RW | PTE_USER);
     return PAGE(first);
+}
+
+/*
+ * Tables for paging32() in the heap pages first to first + 2. The window at WINDOW(0) uses 4 KiB
+ * pages and LARGE32 is a large page that maps the first guest RAM.
+ */
+#define LARGE32 0x800000
+#define CR4_PSE (1U << 4)
+#define CR4_PAE (1U << 5)
+#define CR4_PGE (1U << 7)
+TLFS_INLINE void build_paging32(struct tlfs_state *state, unsigned first, uint32_t pae)
+{
+    uint64_t root = PAGE(first), directory = pae ? PAGE(first + 1) : root;
+    uint64_t table = PAGE(first + 2);
+    for (unsigned i = 0; i < TLFS_STATE_PAGE; i += 8) {
+        store(root + i, 0);
+        store(directory + i, 0);
+        store(table + i, 0);
+    }
+    if (pae) {
+        store(root, directory | PTE_PRESENT);
+        store(directory, PTE_LARGE | PTE_RW);
+        store(directory + 8 * (WINDOW(0) >> 21), table | PTE_RW);
+        store(directory + 8 * (LARGE32 >> 21), PTE_LARGE | PTE_RW);
+    } else {
+        for (uint32_t i = 0; i < 512; ++i)
+            store32(table + 4 * i, i << 12 | PTE_RW);
+        store32(directory, (uint32_t)table | PTE_RW);
+        store32(directory + 4 * (LARGE32 >> 22), PTE_LARGE | PTE_RW);
+    }
+    state->paging32.cr3 = (uint32_t)root;
+    state->paging32.cr4 = pae ? CR4_PAE : CR4_PSE;
+    state->paging32.toggle = 0;
 }
 
 /* Fills the input header shared by both flush calls. */
@@ -830,6 +1056,15 @@ TLFS_INLINE void flush_input_ex(uint32_t vp, uint64_t flags, uint64_t format, ui
     store(INPUT(vp) + 16, format);
     store(INPUT(vp) + 24, banks);
     store(INPUT(vp) + 32, bank);
+}
+
+/* Number of banks in the processor sets of this hypervisor, from its VP limit. */
+TLFS_INLINE unsigned vp_banks(void)
+{
+    uint32_t regs[4];
+    cpuid(0x40000005, regs);
+    unsigned banks = (regs[0] + 63) / 64;
+    return !banks ? 1 : banks > 64 ? 64 : banks;
 }
 
 /* Ex flush calls with the given number of bank masks in the variable header. */

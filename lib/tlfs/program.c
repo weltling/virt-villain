@@ -20,7 +20,9 @@
 #define GDT_ENTRIES 11
 #define TSS_LIMIT 103
 #define TSS_OFFSET(vp) (256 + 128 * (vp))
+#define VECTOR_DB 1
 #define VECTOR_NMI 2
+#define RFLAGS_TF UINT64_C(0x100)
 #define VECTOR_SPURIOUS 0xff
 #define STUB_SIZE 16
 #define EXIT_SIGNAL SIGUSR1
@@ -49,6 +51,14 @@ TLFS_GUEST_CODE TRAP_CODE static void program_trap(struct trap_frame *frame)
     state = (void *)(uintptr_t)((uint64_t)hi << 32 | lo);
     if (vector == VECTOR_NMI) {
         ++state->nmis;
+        if (state->handler)
+            ((void (*)(struct tlfs_state *, uint32_t))(uintptr_t)state->handler)(state, vector);
+        return;
+    }
+    if (vector == VECTOR_DB && !state->resume) {
+        ++state->steps;
+        if (frame->rip - TLFS_HYPERCALL_PAGE >= TLFS_STATE_PAGE)
+            frame->rflags &= ~RFLAGS_TF;
         return;
     }
     if (vector < 32) {
@@ -78,6 +88,8 @@ TLFS_GUEST_CODE TRAP_CODE static void program_trap(struct trap_frame *frame)
     state->interrupt_tsc = rdtsc();
     state->vectors[state->interrupts % TLFS_STATE_VECTORS] = (uint8_t)vector;
     state->in_service = apic_in_service(vector);
+    if (state->handler)
+        ((void (*)(struct tlfs_state *, uint32_t))(uintptr_t)state->handler)(state, vector);
     if (state->eoi == TLFS_EOI_ASSIST) {
         uint8_t assisted;
         uint64_t page = SHARED[ASSIST_PAGE(state != &TLFS_DATA->vp[0])];
@@ -302,7 +314,7 @@ test_result_t tlfs_prepare_program(void *memory, const struct tlfs_state_setup *
     data->withheld_calls = setup->withheld_calls;
     data->withheld_features = setup->withheld_features;
     data->vps = setup->vps;
-    data->program = address[PROGRAM];
+    data->program = address[PROGRAM] + (uint64_t)(setup->program_entry - setup->program);
     data->trap = address[TRAP];
     data->start = address[START];
     data->start_vp1 = address[VP1];
@@ -345,8 +357,8 @@ static test_result_t finish_program(void *memory, const struct tlfs_state_setup 
               state->actual, state->expected);
     case TLFS_UNEXPECTED_FAULT:
         TFAIL("%s VP%u: unexpected exception %" PRIu64 " code=0x%x address=0x%" PRIx64
-              " RIP=program+0x%" PRIx64, file, vp, state->actual, state->fault_code,
-              state->fault_address, state->expected - program_data(memory)->program);
+              " RIP=code+0x%" PRIx64, file, vp, state->actual, state->fault_code,
+              state->fault_address, state->expected - TLFS_PROGRAM_CODE);
     case TLFS_WAIT_TIMEOUT:
         TFAIL("%s:%u VP%u: the expected event did not happen, interrupts=%u", file, state->line,
               vp, state->interrupts);

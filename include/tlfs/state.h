@@ -76,6 +76,11 @@ enum {
 #define TLFS_ACCESS_MEMORY_POOL (1U << 2)
 #define TLFS_ACCESS_POST_MESSAGES (1U << 4)
 #define TLFS_ACCESS_SIGNAL_EVENTS (1U << 5)
+#define TLFS_ACCESS_CREATE_PORT (1U << 6)
+#define TLFS_ACCESS_CONNECT_PORT (1U << 7)
+#define TLFS_ACCESS_STATS (1U << 8)
+#define TLFS_ACCESS_DEBUGGING (1U << 11)
+#define TLFS_ACCESS_CPU_MANAGEMENT (1U << 12)
 #define TLFS_ACCESS_VP_REGISTERS (1U << 17)
 #define TLFS_ACCESS_EXTENDED_CALLS (1U << 20)
 #define TLFS_ACCESS_START_VP (1U << 21)
@@ -135,7 +140,7 @@ struct tlfs_state_setup {
     /* VP1 waits until the guest starts it. */
     bool startup;
     /* Guest code of TLFS_PROGRAM and the file that holds it. */
-    const uint8_t *program, *program_end;
+    const uint8_t *program, *program_end, *program_entry;
     const char *file;
 };
 
@@ -144,6 +149,17 @@ struct tlfs_state_entry {
     uint64_t rip, rsp, rdi, cr0, cr3, cr4, efer, gdt, idt;
     uint16_t gdt_limit, idt_limit, code, data;
     enum tlfs_state_mode mode;
+};
+
+/* Input and output of paging32(). */
+struct tlfs_paging32 {
+    uint32_t cr3, cr4;
+    /* Reads address, writes value to entry, runs the action and reads address again. */
+    uint32_t address, entry, value;
+    /* CR4 bits that the action toggles, or zero to call the hypercall page with regs32. */
+    uint32_t toggle;
+    uint32_t before, after;
+    uint32_t saved_cr3, saved_cr4, saved_efer;
 };
 
 /* Guest state of one VP. Guest exception and interrupt handlers address it through GS. */
@@ -172,6 +188,8 @@ struct tlfs_state {
     /* How the interrupt handler ends an interrupt, see enum tlfs_eoi. */
     volatile uint32_t eoi;
     volatile uint32_t nmis;
+    /* Single steps. The trap handler clears RFLAGS.TF outside of the hypercall page. */
+    volatile uint32_t steps;
     volatile uint32_t assisted;
     volatile uint8_t vectors[TLFS_STATE_VECTORS];
     volatile uint64_t interrupt_tsc;
@@ -179,6 +197,9 @@ struct tlfs_state {
     uint32_t far32[2];
     uint32_t page32;
     uint32_t regs32[7];
+    struct tlfs_paging32 paging32;
+    /* Guest address of a function that runs before each EOI, see TLFS_HANDLER(). */
+    volatile uint64_t handler;
     volatile uint32_t arrived;
 };
 
