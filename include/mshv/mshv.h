@@ -198,6 +198,7 @@ _Static_assert(sizeof(struct hv_register_assoc) == 32, "register association ABI
 _Static_assert(offsetof(struct hv_register_assoc, value) == 16, "register value ABI");
 _Static_assert(sizeof(struct mshv_vp_registers) == 16, "register ioctl ABI");
 _Static_assert(sizeof(struct mshv_create_partition) == 16, "partition ioctl ABI");
+_Static_assert(sizeof(struct mshv_create_partition_v2) == 64, "extended partition ioctl ABI");
 _Static_assert(sizeof(struct mshv_create_vp) == 4, "VP ioctl ABI");
 _Static_assert(sizeof(struct mshv_run_vp) == 256, "run VP ioctl ABI");
 _Static_assert(MSHV_RUN_VP == _IOR(MSHV_IOCTL, 0x00, struct mshv_run_vp), "run VP request ABI");
@@ -253,6 +254,7 @@ enum mshv_hyperv_register_name {
 };
 
 enum mshv_hyperv_hypercall_code {
+    HVCALL_GET_PARTITION_PROPERTY = 0x0044,
     HVCALL_SET_PARTITION_PROPERTY = 0x0045,
     HVCALL_GET_VP_REGISTERS = 0x0050,
     HVCALL_SET_VP_REGISTERS = 0x0051,
@@ -264,6 +266,8 @@ enum mshv_hyperv_hypercall_code {
 enum mshv_hyperv_partition_property {
     HV_PARTITION_PROPERTY_PRIVILEGE_FLAGS = 0x00010000,
     HV_PARTITION_PROPERTY_SYNTHETIC_PROC_FEATURES = 0x00010001,
+    HV_PARTITION_PROPERTY_PROCESSOR_FEATURES0 = 0x0006000a,
+    HV_PARTITION_PROPERTY_PROCESSOR_FEATURES1 = 0x0006000b,
 };
 
 #define MSHV_HV_FEATURE_HYPERVISOR_PRESENT (UINT64_C(1) << 0)
@@ -351,6 +355,8 @@ void mshv_init_context(void *context);
 test_result_t mshv_cleanup_context(void *context);
 test_result_t mshv_create(struct mshv_fixture *f);
 test_result_t mshv_create_configured(struct mshv_fixture *f, uint64_t flags, uint64_t features);
+/* Like mshv_create_configured() for a partition that can use VMX itself. */
+test_result_t mshv_create_nested(struct mshv_fixture *f, uint64_t features);
 test_result_t mshv_check_fd(int fd, const char *operation, ...)
     __attribute__((format(printf, 2, 3)));
 test_result_t mshv_close(int *fd, const char *operation);

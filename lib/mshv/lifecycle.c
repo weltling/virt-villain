@@ -149,15 +149,13 @@ test_result_t mshv_create(struct mshv_fixture *f)
     return initialize_partition(f);
 }
 
-test_result_t mshv_create_configured(struct mshv_fixture *f, uint64_t flags, uint64_t features)
+static test_result_t configure_partition(struct mshv_fixture *f, uint64_t features)
 {
     const struct hv_input_set_partition_property properties[] = {
         {.property_code = HV_PARTITION_PROPERTY_PRIVILEGE_FLAGS, .property_value = 0},
         {.property_code = HV_PARTITION_PROPERTY_SYNTHETIC_PROC_FEATURES,
          .property_value = features},
     };
-    if (open_partition(f, flags) != TEST_PASS)
-        return TEST_FAIL;
     for (unsigned i = 0; i < sizeof(properties) / sizeof(properties[0]); ++i) {
         struct mshv_root_hvcall args = {
             .code = HVCALL_SET_PARTITION_PROPERTY,
@@ -169,4 +167,51 @@ test_result_t mshv_create_configured(struct mshv_fixture *f, uint64_t flags, uin
             return TEST_FAIL;
     }
     return initialize_partition(f);
+}
+
+test_result_t mshv_create_configured(struct mshv_fixture *f, uint64_t flags, uint64_t features)
+{
+    if (open_partition(f, flags) != TEST_PASS)
+        return TEST_FAIL;
+    return configure_partition(f, features);
+}
+
+test_result_t mshv_create_nested(struct mshv_fixture *f, uint64_t features)
+{
+    enum { NESTED_VIRTUALIZATION = 70 };
+    static const uint32_t codes[] = {
+        HV_PARTITION_PROPERTY_PROCESSOR_FEATURES0, HV_PARTITION_PROPERTY_PROCESSOR_FEATURES1,
+    };
+    struct mshv_create_partition_v2 partition = {
+        .pt_flags = 1U << MSHV_PT_BIT_LAPIC | 1U << MSHV_PT_BIT_CPU_AND_XSAVE_FEATURES |
+                    1U << MSHV_PT_BIT_NESTED_VIRTUALIZATION,
+        .pt_isolation = MSHV_PT_ISOLATION_NONE,
+        .pt_num_cpu_fbanks = 2,
+        .pt_disabled_xsave = UINT64_MAX,
+    };
+    f->device = open("/dev/mshv", O_RDWR | O_CLOEXEC);
+    if (mshv_check_fd(f->device, "open /dev/mshv") != TEST_PASS)
+        return TEST_FAIL;
+    /* Everything that the root partition has stays enabled. */
+    for (unsigned i = 0; i < 2; ++i) {
+        const struct {
+            uint64_t partition;
+            uint32_t code, padding;
+        } input = {.code = codes[i]};
+        uint64_t value = 0;
+        struct mshv_root_hvcall args = {
+            .code = HVCALL_GET_PARTITION_PROPERTY, .in_sz = sizeof(input),
+            .out_sz = sizeof(value), .in_ptr = (uintptr_t)&input, .out_ptr = (uintptr_t)&value,
+        };
+        if (mshv_expect_hvcall(f->device, &args, "read root processor features",
+                               MSHV_HVCALL_SUCCESS) != TEST_PASS)
+            return TEST_FAIL;
+        partition.pt_cpu_fbanks[i] = ~value;
+    }
+    partition.pt_cpu_fbanks[NESTED_VIRTUALIZATION / 64] &=
+        ~(UINT64_C(1) << NESTED_VIRTUALIZATION % 64);
+    f->partition = ioctl(f->device, MSHV_CREATE_PARTITION, &partition);
+    if (mshv_check_fd(f->partition, "create a partition with nested virtualization") != TEST_PASS)
+        return TEST_FAIL;
+    return configure_partition(f, features);
 }

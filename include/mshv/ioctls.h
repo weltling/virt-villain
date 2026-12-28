@@ -37,6 +37,17 @@ struct mshv_create_partition {
     uint64_t pt_isolation;
 };
 
+/* Extended form with MSHV_PT_BIT_CPU_AND_XSAVE_FEATURES. Set bits disable features. */
+struct mshv_create_partition_v2 {
+    uint64_t pt_flags;
+    uint64_t pt_isolation;
+    uint16_t pt_num_cpu_fbanks;
+    uint8_t pt_rsvd[6];
+    uint64_t pt_cpu_fbanks[2];
+    uint64_t pt_rsvd1[2];
+    uint64_t pt_disabled_xsave;
+};
+
 struct mshv_create_vp {
     uint32_t vp_index;
 };
