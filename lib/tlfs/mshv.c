@@ -273,6 +273,8 @@ static uint64_t synthetic_features(const struct tlfs_state_setup *setup)
         synthetic |= MSHV_HV_FEATURE_EX_PROCESSOR_MASKS;
     if (setup->hypercalls & TLFS_CALL_RETARGET)
         synthetic |= MSHV_HV_FEATURE_RETARGET_INTERRUPT;
+    if (setup->nested)
+        synthetic |= MSHV_HV_FEATURE_ENLIGHTENED_VMCS;
     if (setup->call_privileges & TLFS_ACCESS_SIGNAL_EVENTS)
         synthetic |= MSHV_HV_FEATURE_SIGNAL_EVENTS;
     return synthetic;
@@ -289,7 +291,9 @@ test_result_t tlfs_execute_state(const struct tlfs_state_setup *setup)
     if (setup->connection)
         TSKIP("MSHV offers no port for messages and events from a child partition");
     uint64_t flags = setup->lapic ? 1U << MSHV_PT_BIT_LAPIC : MSHV_PARTITION_FLAGS_NONE;
-    if (mshv_create_configured(&fixture, flags, synthetic_features(setup)) != TEST_PASS)
+    if ((setup->nested ? mshv_create_nested(&fixture, synthetic_features(setup))
+                       : mshv_create_configured(&fixture, flags, synthetic_features(setup))) !=
+        TEST_PASS)
         goto out;
     vps[0] = fixture.vp;
     if (setup->vps == 2) {

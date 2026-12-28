@@ -15,6 +15,7 @@
 
 #define KVM_DEVICE "/dev/kvm"
 #define GUEST_PAGE 4096
+#define CPUID_VMX (UINT32_C(1) << 5)
 #define GUEST_CODE 0x100
 #define GUEST_GP_HANDLER 0x200
 #define GUEST_GP_VECTOR 13
@@ -47,12 +48,13 @@ int tlfs_preflight(void)
 }
 
 static test_result_t configure_cpuid(int fd, int vcpu, uint32_t privileges,
-                                     uint32_t call_privileges, uint32_t features, bool state)
+                                     uint32_t call_privileges, uint32_t features, bool state,
+                                     bool nested)
 {
     struct {
         struct kvm_cpuid2 header;
         struct kvm_cpuid_entry2 entries[64];
-    } table = {.header.nent = 62};
+    } table = {.header.nent = 60};
     int query_fd = fd;
     int supported = KVM_CALL(fd, KVM_CHECK_EXTENSION, KVM_CAP_SYS_HYPERV_CPUID);
     if (supported < 0)
@@ -69,7 +71,7 @@ static test_result_t configure_cpuid(int fd, int vcpu, uint32_t privileges,
     }
     if (KVM_CALL(query_fd, KVM_GET_SUPPORTED_HV_CPUID, &table.header) < 0)
         return TEST_INFRA;
-    if (table.header.nent > sizeof(table.entries) / sizeof(*table.entries) - 2) {
+    if (table.header.nent > sizeof(table.entries) / sizeof(*table.entries) - 4) {
         fprintf(stderr, "Invalid KVM Hyper-V CPUID entry count: %u\n", table.header.nent);
         return TEST_INFRA;
     }
@@ -106,6 +108,8 @@ static test_result_t configure_cpuid(int fd, int vcpu, uint32_t privileges,
             } else if (cpu.entries[i].function == 0x80000001) {
                 table.entries[table.header.nent++] = cpu.entries[i];
                 have_extended = true;
+            } else if (nested && cpu.entries[i].function == 0x80000008) {
+                table.entries[table.header.nent++] = cpu.entries[i];
             }
         }
         if (!have_extended) {
@@ -113,6 +117,10 @@ static test_result_t configure_cpuid(int fd, int vcpu, uint32_t privileges,
             return TEST_INFRA;
         }
     }
+    if (!nested)
+        basic.ecx &= ~CPUID_VMX;
+    else if (!(basic.ecx & CPUID_VMX))
+        TSKIP("KVM does not offer VMX to its guests");
     table.entries[table.header.nent++] = basic;
     if (KVM_CALL(vcpu, KVM_SET_CPUID2, &table.header) < 0)
         return TEST_INFRA;
@@ -168,7 +176,7 @@ static test_result_t probe(enum tlfs_instruction instruction, struct tlfs_regist
     vcpu = KVM_CALL(vm, KVM_CREATE_VCPU, 0);
     if (vcpu < 0)
         goto out;
-    result = configure_cpuid(fd, vcpu, features, 0, 0, false);
+    result = configure_cpuid(fd, vcpu, features, 0, 0, false, false);
     if (result != TEST_PASS)
         goto out;
     result = TEST_INFRA;
@@ -247,6 +255,21 @@ test_result_t tlfs_kvm_probe_vp_index(int advertise, int *guest_gp, struct tlfs_
     *regs = (struct tlfs_registers){.eax = UINT32_MAX, .ecx = TLFS_HV_MSR_VP_INDEX,
                                    .edx = UINT32_MAX};
     return probe(TLFS_RDMSR, regs, features, guest_gp);
+}
+
+/* Lets the guest use VMX with enlightened VMCSs. */
+static test_result_t enable_nested(int fd, int vcpu)
+{
+    uint16_t version = 0;
+    struct kvm_enable_cap cap = {
+        .cap = KVM_CAP_HYPERV_ENLIGHTENED_VMCS, .args = {(uintptr_t)&version},
+    };
+    int supported = KVM_CALL(fd, KVM_CHECK_EXTENSION, KVM_CAP_HYPERV_ENLIGHTENED_VMCS);
+    if (supported < 0)
+        return TEST_INFRA;
+    if (!supported)
+        TSKIP("KVM does not support enlightened VMCSs");
+    return KVM_CALL(vcpu, KVM_ENABLE_CAP, &cap) < 0 ? TEST_INFRA : TEST_PASS;
 }
 
 struct state_vcpus {
@@ -511,8 +534,10 @@ test_result_t tlfs_execute_state(const struct tlfs_state_setup *setup)
         vcpus.fd[i] = KVM_CALL(vm, KVM_CREATE_VCPU, i);
         if (vcpus.fd[i] < 0)
             goto out;
-        result = configure_cpuid(fd, vcpus.fd[i], setup->privileges, setup->call_privileges,
-                                 setup->features, true);
+        result = setup->nested ? enable_nested(fd, vcpus.fd[i]) : TEST_PASS;
+        if (result == TEST_PASS)
+            result = configure_cpuid(fd, vcpus.fd[i], setup->privileges, setup->call_privileges,
+                                     setup->features, true, setup->nested);
         if (result == TEST_PASS &&
             (setup->withheld || setup->withheld_calls || setup->withheld_features))
             result = enforce_cpuid(fd, vcpus.fd[i]);

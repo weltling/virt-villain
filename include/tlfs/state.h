@@ -145,6 +145,8 @@ struct tlfs_state_setup {
     bool synic_overlay;
     /* VP1 waits until the guest starts it. */
     bool startup;
+    /* The VPs offer VMX with enlightened VMCSs, see include/tlfs/nested.h. */
+    bool nested;
     /* Parent side of a program on MSHV, see include/tlfs/parent.h. */
     test_result_t (*prepare)(struct tlfs_parent *parent);
     test_result_t (*call)(struct tlfs_parent *parent, unsigned vp, unsigned code);
@@ -212,6 +214,13 @@ struct tlfs_state {
     /* Guest address of a function that runs before each EOI, see TLFS_HANDLER(). */
     volatile uint64_t handler;
     volatile uint32_t arrived;
+    /* General purpose registers of the nested guest, in the order of their encoding. */
+    uint64_t nested[16];
+    /* RFLAGS after a failed VM entry, otherwise zero, and whether the VMCS was launched. */
+    uint64_t entry_flags;
+    uint32_t launched;
+    /* Clean fields that the next VM entry may leave set. */
+    uint32_t clean;
 };
 
 struct tlfs_state_data {
