@@ -57,7 +57,7 @@ The root entry points put `lib/python` first on the import path. `rig.LIBRARY` i
 | `rig.supervision` | Guest verdict streams, batch deadlines, terminal control and concurrent host actions |
 | `rig.console` | Console following, terminal handling and stream merging |
 | `rig.control` | ch-remote, QMP and OpenVMM console commands for running VMs |
-| `rig.target` | Host architecture and VMM of a run and the requirements of tests on them |
+| `rig.target` | Host architecture, VMM and hypervisor of a run and the requirements of tests on them |
 | `rig.nested` | Runs of a VMM inside another system with its own hypervisor |
 | `rig.lifecycle` | Checked pause, resume, snapshot completion, save and restore |
 | `rig.execution` | Bounded parallel work submission |
@@ -123,10 +123,15 @@ specification version and section fields. Execution always uses the catalog
 of the compiled executable.
 
 `requirements()` may map test IDs to `rig.target.Needs`, for example
-`Needs(arch=("aarch64",))` or `Needs(vmm=("openvmm", "qemu"))`. Rig detects
-the host architecture and the VMM given with `--vmm` and skips a test that
-does not fit before it starts a VM. The report shows the reason. A fact that
-Rig cannot detect skips nothing, so the guest decides. Use `unsupported_tests`
+`Needs(arch=("aarch64",))`, `Needs(vmm=("openvmm", "qemu"))` or
+`Needs(hypervisor=("mshv",))`. Rig detects the host architecture, the VMM
+given with `--vmm` and the hypervisor, and skips a test that does not fit
+before it starts a VM. The report shows the reason and `results.json` holds
+the detected facts as `target`. A fact that Rig cannot detect skips nothing,
+so the guest decides. The hypervisor is that of the system in a
+[nested run](#nested-runs). Otherwise it is the only one of `/dev/kvm` and
+`/dev/mshv` that the user can open. It stays unknown when both or none are
+usable. Use `unsupported_tests`
 for tests that the executable does not contain.
 
 Each call to `build_command` receives `args.workspace`. This directory is
