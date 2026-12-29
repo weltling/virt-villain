@@ -68,6 +68,9 @@ static int mount_disk(int channel, const char *label, const char *path, unsigned
 static int prepare(int channel)
 {
     static const char *const shared[] = {"/dev", "/proc", "/sys"};
+    /* The kernel may lack these. */
+    mount("debugfs", "/sys/kernel/debug", "debugfs", 0, NULL);
+    mount("tracefs", "/sys/kernel/tracing", "tracefs", 0, NULL);
     mkdir(ROOT, 0755);
     if (mount_disk(channel, RIG_NESTED_JOB_LABEL, ROOT, 0) < 0 ||
         mount_disk(channel, RIG_NESTED_VMM_LABEL, ROOT "/.nested/vmm", MS_RDONLY) < 0)
