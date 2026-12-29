@@ -136,7 +136,8 @@ static int supervise(int channel, pid_t pid, int out, int err)
     int status = 0, running = 1;
     while (streams[0].fd >= 0 || streams[1].fd >= 0) {
         int ready = poll(streams, 2, running ? 50 : 0);
-        for (unsigned i = 0; ready > 0 && i < 2; ++i)
+        /* Diagnostics come first, since stdout may already hold the result behind them. */
+        for (int i = 1; ready > 0 && i >= 0; --i)
             if (streams[i].revents && !forward(channel, types[i], streams[i].fd))
                 streams[i].fd = -1;
         if (running && waitpid(pid, &status, WNOHANG) == pid)
