@@ -91,7 +91,7 @@ static int prepare(int channel)
 
 int main(void)
 {
-    char cmdline[4096] = {0}, device[128] = {0};
+    char cmdline[4096] = {0}, device[128] = {0}, mark[128] = {0};
     setvbuf(stdout, NULL, _IONBF, 0);
     if (!rig_guest_is_init()) {
         fprintf(stderr, "error: execute only as /init of a nested system\n");
@@ -103,12 +103,14 @@ int main(void)
         printf(TAG "-infra %s: %s\n", CHANNEL, strerror(errno));
         rig_guest_wait();
     }
-    if (rig_cmdline_read(cmdline, sizeof(cmdline)))
+    if (rig_cmdline_read(cmdline, sizeof(cmdline))) {
         rig_cmdline_value(cmdline, TAG ".device", device, sizeof(device));
+        rig_cmdline_value(cmdline, TAG ".mark", mark, sizeof(mark));
+    }
     if (prepare(channel) == 0) {
         struct rig_nested nested = {
             .job = ROOT "/.nested", .root = ROOT, .device = device[0] ? device : NULL,
-            .channel = channel,
+            .log = mark[0] ? "/dev/kmsg" : NULL, .mark = mark, .channel = channel,
         };
         rig_nested_run(&nested);
     }

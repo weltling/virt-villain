@@ -93,6 +93,15 @@ class StandInTests(unittest.TestCase):
         self.assertEqual(status, 0)
         self.assertEqual(output.split(), [b"%d" % number for number in range(1, 60001)])
 
+    def test_only_marked_lines_of_stdout_reach_the_kernel_log(self):
+        log = self.work / "kmsg"
+        log.touch()
+        status, output, _ = self.run_vmm(
+            "echo MARK 1; echo other; echo MARK 2 >&2; echo MARK 3\n", "run",
+            NESTED_LOG=str(log))
+        self.assertEqual((status, output), (0, b"MARK 1\nother\nMARK 3\n"))
+        self.assertEqual(log.read_text(), "<4>rig-nested: MARK 1\n<4>rig-nested: MARK 3\n")
+
     def test_logs_of_the_system_stay_in_the_requested_directory(self):
         logs = self.work / "logs"
         logs.mkdir()

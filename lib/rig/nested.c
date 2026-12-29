@@ -117,19 +117,34 @@ static pid_t start(const struct rig_nested *nested, char **argv, char **env, con
     _exit(127);
 }
 
+/* Copy the lines with mark, so the kernel log shows what ran when. */
+static void copy_to_log(int log, const char *mark, const char *text, size_t size)
+{
+    for (size_t start = 0, end; start < size; start = end + 1) {
+        const char *newline = memchr(text + start, '\n', size - start);
+        end = newline ? (size_t)(newline - text) : size;
+        if (memmem(text + start, end - start, mark, strlen(mark)))
+            dprintf(log, "<4>rig-nested: %.*s\n", end - start < 512 ? (int)(end - start) : 512,
+                    text + start);
+    }
+}
+
 /* Forward one stream. Return 0 at its end. */
-static int forward(int channel, char type, int fd)
+static int forward(int channel, char type, int fd, int log, const char *mark)
 {
     char chunk[CHUNK];
     ssize_t got = read(fd, chunk, sizeof(chunk));
     if (got < 0)
         return errno == EAGAIN || errno == EINTR;
-    if (got > 0)
+    if (got > 0) {
         send_record(channel, type, chunk, (size_t)got);
+        if (log >= 0 && type == RIG_NESTED_STDOUT)
+            copy_to_log(log, mark, chunk, (size_t)got);
+    }
     return got > 0;
 }
 
-static int supervise(int channel, pid_t pid, int out, int err)
+static int supervise(int channel, pid_t pid, int out, int err, int log, const char *mark)
 {
     struct pollfd streams[] = {{.fd = out, .events = POLLIN}, {.fd = err, .events = POLLIN}};
     const char types[] = {RIG_NESTED_STDOUT, RIG_NESTED_STDERR};
@@ -138,7 +153,7 @@ static int supervise(int channel, pid_t pid, int out, int err)
         int ready = poll(streams, 2, running ? 50 : 0);
         /* Diagnostics come first, since stdout may already hold the result behind them. */
         for (int i = 1; ready > 0 && i >= 0; --i)
-            if (streams[i].revents && !forward(channel, types[i], streams[i].fd))
+            if (streams[i].revents && !forward(channel, types[i], streams[i].fd, log, mark))
                 streams[i].fd = -1;
         if (running && waitpid(pid, &status, WNOHANG) == pid)
             running = 0;
@@ -178,7 +193,10 @@ int rig_nested_run(const struct rig_nested *nested)
     send_record(channel, RIG_NESTED_READY, "", 0);
     fcntl(streams[1][0], F_SETFL, O_NONBLOCK);
     fcntl(streams[2][0], F_SETFL, O_NONBLOCK);
-    int result = supervise(channel, pid, streams[1][0], streams[2][0]);
+    int log = nested->log ? open(nested->log, O_WRONLY | O_CLOEXEC) : -1;
+    int result = supervise(channel, pid, streams[1][0], streams[2][0], log, nested->mark);
+    if (log >= 0)
+        close(log);
     unsigned char bytes[4];
     for (unsigned i = 0; i < 4; ++i)
         bytes[i] = (uint32_t)result >> 8 * i & 0xff;

@@ -22,6 +22,8 @@ struct rig_nested {
     const char *job;    /* Directory with the files argv, env and cwd */
     const char *root;   /* Root directory of the command, or NULL */
     const char *device; /* Hypervisor device that must be usable, or NULL */
+    const char *log;    /* Kernel log device, or NULL */
+    const char *mark;   /* Lines of stdout with this text also go to log */
     int channel;
 };
 
