@@ -11,12 +11,12 @@ from . import boot
 ROOT = Path(__file__).resolve().parents[3]
 
 
-def mshv():
+def mshv(kernel=None, cmdline="loglevel=4"):
     """Return the system whose Linux root offers /dev/mshv."""
     from mshv.build import create_build
 
     inputs = boot.BootInputs(create_build(ROOT).context())
-    kernel = inputs.kernel_image
+    kernel = kernel or inputs.kernel_image
     if kernel is None or not os.path.isfile(kernel):
         raise RuntimeError("No kernel for nested MSHV. Build it with make mshv-kernel "
                            "MSHV_SOURCE=PATH.")
@@ -24,7 +24,7 @@ def mshv():
     return System(
         name="mshv", hypervisor="mshv", device="/dev/mshv", kernel=Path(kernel),
         firmware=inputs.openvmm_firmware(None), files=boot.files(esp), checks=boot.checks(esp),
-        cmdline="loglevel=4", before_linux=boot.chainload("rig-nested"),
+        cmdline=cmdline, before_linux=boot.chainload("rig-nested"),
         # Hyper-V expects PCI configuration space on segment 0 to use I/O ports.
         carrier_arguments={OpenVmm.name: ("--pcie-root-complex", "rc0,segment=1")})
 
