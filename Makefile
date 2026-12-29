@@ -197,6 +197,7 @@ HELP_LINES += "mshv: Build the MSHV guest and archive"
 HELP_LINES += "mshv-init: Build the MSHV init binary"
 HELP_LINES += "mshv-initramfs: Pack the MSHV guest"
 HELP_LINES += "mshv-kernel: Build the MSHV kernel with MSHV_SOURCE"
+HELP_LINES += "mshv-kselftest: Build only the MSHV selftests of MSHV_SOURCE"
 HELP_LINES += "mshv-esp: Prepare MSHV boot components"
 HELP_LINES += "mshv-firmware: Prepare OpenVMM firmware"
 HELP_LINES += "selftest-mshv: Run MSHV host tests"
@@ -219,6 +220,9 @@ mshv-build:
 mshv-kernel:
 	$(Q)./build-kernel mshv $(if $(strip $(MSHV_SOURCE)),--source "$(MSHV_SOURCE)") $(KERNEL_ARGS)
 
+mshv-kselftest:
+	$(Q)$(PYTHON) -m mshv.kselftest --source "$(MSHV_SOURCE)"
+
 mshv-esp:
 	$(Q)$(PYTHON) -m mshv.esp --output "$(TARGET)/mshv/mshv-boot-inputs"
 
@@ -234,7 +238,7 @@ lint-mshv:
 clean-mshv:
 	$(Q)$(PYTHON) -m rig.clean "$(TARGET)/mshv"
 
-.PHONY: mshv mshv-init mshv-initramfs mshv-build mshv-kernel mshv-esp mshv-firmware \
+.PHONY: mshv mshv-init mshv-initramfs mshv-build mshv-kernel mshv-kselftest mshv-esp mshv-firmware \
         selftest-mshv lint-mshv clean-mshv
 
 SELFTESTS += selftest-tlfs

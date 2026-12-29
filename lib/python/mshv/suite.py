@@ -163,4 +163,9 @@ def kernel(context, argv):
         build.build(["kernel"])
     except (OSError, RuntimeError, subprocess.SubprocessError) as error:
         parser.exit(2, f"Kernel build failed: {error}\n")
+    from . import kselftest
+    try:
+        kselftest.build(build.target, options.source)
+    except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+        parser.exit(2, f"The kernel is built, but its MSHV selftests are not: {error}\n")
     return 0
