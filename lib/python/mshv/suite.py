@@ -139,7 +139,10 @@ def create():
 
 
 def run(context, argv):
-    """Run the MSHV suite."""
+    """Run the MSHV suite or the MSHV selftests of the kernel."""
+    if argv[:1] == ["kselftest"]:
+        from . import kselftest
+        return kselftest.main(context, argv[1:])
     from rig.appliance import main
     return main(create(), argv)
 
