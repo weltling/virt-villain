@@ -354,6 +354,37 @@ or cleanup failed. Status 2 means infrastructure failed. Missing required
 privileges, interfaces or boot results cannot produce a pass or an optional
 skip.
 
+## Kernel selftests
+
+Some kernel trees carry their own MSHV selftests in `tools/testing/selftests/drivers/mshv`. `make mshv-kernel` builds them with the kernel when they are there. `./run mshv kselftest` runs them as root in Linux on nested Hyper-V.
+
+```sh
+make rig-nested mshv-esp mshv-firmware
+make mshv-kernel MSHV_SOURCE=/path/to/linux
+./run mshv kselftest --list
+./run mshv kselftest --vmm /path/to/openvmm
+./run mshv kselftest --vmm /path/to/openvmm mshv_irqfd mshv_vp.vp_mmap_length
+```
+
+Cases keep their kernel names. Select them by case, group or shell pattern. The selected cases share one boot. After a case that hangs or ends the guest, the remaining cases continue in a new one.
+
+| Option | Effect |
+| --- | --- |
+| `--vmm PATH` | OpenVMM executable, `openvmm` from `PATH` by default. Cloud Hypervisor cannot boot this guest |
+| `--binary PATH` | Run a selftest program built elsewhere. Link it statically or against the libraries of the host |
+| `--kernel PATH` | Boot another `bzImage` |
+| `--timeout SECONDS` | Longest time without output, 60 seconds by default |
+| `--repeat N` | Repeat the selected cases |
+| `--console`, `-c` | Show the output of the selftest program |
+| `--output PATH` | Use a new directory for results and logs |
+| `-- ARGUMENT...` | Pass everything behind `--` to the selftest program unchanged |
+
+`make mshv-kselftest MSHV_SOURCE=/path/to/linux` builds only the selftests. Set `TARGET` for the build and the run to use another output root.
+
+The run fails if a case fails or if the kernel logs a warning, a bug or a panic. Each problem in the kernel log is shown with the case that ran at that time. `results.json` holds every case, and each `boot-N` directory holds the output of the program and the kernel log.
+
+A kernel tree without these selftests builds as before. The command then reports a skip and exits with status 0.
+
 ## Host checks
 
 Host checks do not boot a VM or establish kernel conformance. Flake8 is
