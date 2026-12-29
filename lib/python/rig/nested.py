@@ -38,6 +38,8 @@ PR_SET_PDEATHSIG = 1
 PRCTL = ctypes.CDLL(None).prctl
 # Tells code in the runner that VMMs run in a nested system.
 ENVIRONMENT = "RIG_NESTED"
+# Names a directory that keeps console.log and carrier.log of a run.
+LOGS = "RIG_NESTED_LOGS"
 # Exit status of the stand in when the VMM could not run, not of the VMM itself.
 FAILURE = 125
 START_TIMEOUT = 120
@@ -354,7 +356,8 @@ def run(settings, arguments):
             interpreter = settings["interpreter"]
             job = pack_job(work, Path(vmm).name, adapt(vmm, arguments, system.hypervisor),
                            Path(interpreter) if interpreter else None)
-            console, channel = work / "console.log", work / "channel"
+            console = Path(os.environ.get(LOGS, work)) / "console.log"
+            channel = work / "channel"
             os.mkfifo(channel)
             command = CARRIERS[detect(settings["carrier"])](
                 settings["carrier"], system, Path(settings["image"]),

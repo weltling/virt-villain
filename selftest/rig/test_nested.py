@@ -63,12 +63,12 @@ class StandInTests(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.work = Path(temporary.name)
 
-    def start(self, script, *arguments, device="-", mode="runs"):
+    def start(self, script, *arguments, device="-", mode="runs", **variables):
         vmm = self.work / "vmm.sh"
         vmm.write_text("#!/bin/sh\n" + script)
         vmm.chmod(0o755)
         environment = {**os.environ, "PYTHONPATH": str(ROOT / "lib/python"),
-                       "RUST_LOG": "info", "SECRET": "hidden"}
+                       "RUST_LOG": "info", "SECRET": "hidden", **variables}
         return subprocess.Popen(
             [sys.executable, "-c", DRIVER, str(self.work), str(self.harness), device, mode,
              *arguments], cwd=self.work, env=environment, stdin=subprocess.DEVNULL,
@@ -92,6 +92,12 @@ class StandInTests(unittest.TestCase):
         status, output, _ = self.run_vmm("seq 1 60000\n", "run")
         self.assertEqual(status, 0)
         self.assertEqual(output.split(), [b"%d" % number for number in range(1, 60001)])
+
+    def test_logs_of_the_system_stay_in_the_requested_directory(self):
+        logs = self.work / "logs"
+        logs.mkdir()
+        self.run_vmm("echo started\n", "run", mode="dies", **{nested.LOGS: str(logs)})
+        self.assertIn("no such machine", (logs / "carrier.log").read_text())
 
     def test_a_signal_that_ends_the_vmm_ends_the_stand_in(self):
         self.assertEqual(self.run_vmm("kill -SEGV $$\n", "run")[0], -signal.SIGSEGV)
