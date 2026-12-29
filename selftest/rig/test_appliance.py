@@ -1586,6 +1586,8 @@ class HumanOutputTests(unittest.TestCase):
                     self.assertEqual(result, status, captured.getvalue())
                     self.assertEqual(launched, boots)
                     self.assertEqual("EX002: requires qemu" in captured.getvalue(), skipped)
+                    report = json.loads((root / str(index) / "results.json").read_text())
+                    self.assertEqual(report["target"]["vmm"], vmm.detect(binary))
 
     def test_specification_columns_are_aligned_across_tests_and_repetitions(self):
         info = {

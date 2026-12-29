@@ -4,7 +4,7 @@
 import argparse
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 import json
 import os
 from pathlib import Path
@@ -426,6 +426,8 @@ def launch(appliance, args, selected, descriptions=None, *, skip_reasons=None):
               "selected": selected, "jobs": jobs, "runs": [], "status": 2,
               "nested_system": os.environ.get(nested.ENVIRONMENT),
               "host": host_metadata()}
+    if hasattr(args, "target"):
+        report["target"] = asdict(args.target)
     if runs_tests:
         report.update(kernel=str(args.kernel), kernel_sha256=sha256(args.kernel),
                       initramfs=str(args.initramfs), initramfs_sha256=sha256(args.initramfs))
@@ -703,8 +705,8 @@ def parse_args(appliance, argv):
     if args.list and args.build:
         parser.error(f"{list_option} cannot be combined with --build")
     args.unsupported = appliance.unsupported_tests()
-    detected = target.detect(getattr(args, "vmm", None))
-    reasons = {name: needs.unmet(detected) for name, needs in appliance.requirements().items()}
+    args.target = target.detect(getattr(args, "vmm", None))
+    reasons = {name: needs.unmet(args.target) for name, needs in appliance.requirements().items()}
     args.unfit = {name: reason for name, reason in reasons.items() if reason}
     _, unknown = canonicalize_tests(args.tests, {**args.unsupported, **args.unfit})
     args.skip_only = bool(args.tests) and not unknown
