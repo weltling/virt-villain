@@ -15,6 +15,7 @@ static test_result_t call(struct tlfs_parent *parent, unsigned vp, unsigned code
 TLFS_GUEST(TL0929)
 {
     apic_enable();
+    wrmsr(MSR_SCONTROL, 0);
     wrmsr(MSR_SINT(1), VECTOR_A);
     wrmsr(MSR_SIMP, PAGE(0) | ENABLE);
     wrmsr(MSR_SIEFP, PAGE(1) | ENABLE);
