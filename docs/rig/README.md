@@ -199,7 +199,9 @@ make rig-nested
 
 The inputs are built once and only for nested runs. The test guest keeps the kernel of its suite. The VMM under test must support the hypervisor of the system. For `mshv` this means Cloud Hypervisor built with the `mshv` feature or OpenVMM with its `mshv` backend.
 
-`rig.nested.stand_in` returns an executable with the file name of the VMM. It takes the arguments of the VMM, copies the VMM, its libraries and every file that the arguments name into the system and returns stdout, stderr and the exit status. A failure of the system itself ends it with status 125 and a message that starts with `rig-nested:`. A runner therefore needs no support for nested runs. Changes that the VMM makes to its files stay inside the system.
+`rig.nested.stand_in` returns an executable with the file name of the VMM. Further keyword arguments go to the provider of the system, for example `kernel` and `cmdline` for `mshv`. The executable takes the arguments of the VMM, copies the VMM, its libraries and every file that the arguments name into the system and returns stdout, stderr and the exit status. A failure of the system itself ends it with status 125 and a message that starts with `rig-nested:`. A runner therefore needs no support for nested runs. Changes that the VMM makes to its files stay inside the system.
+
+Set `RIG_NESTED_LOGS` to an existing directory to keep the console of the system and the output of the carrier. With `rig-nested.mark=TEXT` on the command line of the system, stdout lines that contain `TEXT` also go to its kernel log.
 
 Host actions of a sidecar cannot reach the VMM, so their tests skip with that reason.
 
