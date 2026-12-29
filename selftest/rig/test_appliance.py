@@ -65,6 +65,13 @@ LAUNCH = ("    def build_command(self, args, selected, token):\n"
           "*self.launch_arguments(args, selected, token)]\n")
 
 
+def setUpModule():
+    # Tests replace the process functions that this lookup needs.
+    lookup = patch("rig.metadata.get_virtualization", return_value="none")
+    lookup.start()
+    unittest.addModuleCleanup(lookup.stop)
+
+
 class ResultTests(unittest.TestCase):
     def test_listing_modes_skip_execution_requirements_and_reject_conflicts(self):
         suite = appliance.Appliance("example", "example-v1", Path("/missing/init"), None,

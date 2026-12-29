@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Optional host and executable metadata for measurement reports."""
 
+import os
 import platform
 import shutil
 import subprocess
@@ -45,6 +46,33 @@ def get_processor_model():
     return platform.processor() or None
 
 
+def get_virtualization():
+    """Return the hypervisor that this host runs on, "none" on hardware or None if unknown.
+
+    Linux as the root partition of Hyper-V sees a hypervisor on hardware as
+    well, so the answer stays open there.
+    """
+    if os.path.exists("/dev/mshv"):
+        return None
+    try:
+        # The exit status is nonzero for "none".
+        name = subprocess.run(["systemd-detect-virt", "--vm"], capture_output=True,
+                              text=True, timeout=5).stdout.strip()
+        if name:
+            return name
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    if platform.machine() == "x86_64":
+        try:
+            with open("/proc/cpuinfo", encoding="utf-8") as cpuinfo:
+                for line in cpuinfo:
+                    if line.startswith("flags"):
+                        return "vm" if "hypervisor" in line.split() else "none"
+        except OSError:
+            pass
+    return None
+
+
 def host_metadata(*, processor=None):
     """Return host architecture and operating system metadata."""
     return {
@@ -52,4 +80,5 @@ def host_metadata(*, processor=None):
         "system": platform.system(),
         "kernel": platform.release(),
         "processor": (processor or get_processor_model)(),
+        "virtualization": get_virtualization(),
     }

@@ -10,7 +10,7 @@ import sys
 import tempfile
 from types import SimpleNamespace
 import unittest
-from unittest.mock import MagicMock, Mock, patch
+from unittest.mock import MagicMock, Mock, mock_open, patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "lib/python"))
@@ -304,10 +304,29 @@ class MetadataTests(DirectoryTest):
     def test_host_metadata_uses_supplied_processor_lookup(self):
         with patch.object(metadata.platform, "machine", return_value="arch"), \
              patch.object(metadata.platform, "system", return_value="system"), \
-             patch.object(metadata.platform, "release", return_value="release"):
+             patch.object(metadata.platform, "release", return_value="release"), \
+             patch.object(metadata, "get_virtualization", return_value="kvm"):
             self.assertEqual(metadata.host_metadata(processor=lambda: "processor"), {
                 "machine": "arch", "system": "system", "kernel": "release",
-                "processor": "processor"})
+                "processor": "processor", "virtualization": "kvm"})
+
+    def test_virtualization_is_open_where_the_host_cannot_tell(self):
+        missing = OSError("missing")
+        kvm = subprocess.CompletedProcess([], 0, "kvm\n", "")
+        hardware = subprocess.CompletedProcess([], 1, "none\n", "")
+        for tool, machine, flags, root, expected in (
+                (kvm, "x86_64", "fpu", False, "kvm"),
+                (hardware, "aarch64", "", False, "none"),
+                (missing, "x86_64", "fpu hypervisor", False, "vm"),
+                (missing, "x86_64", "fpu", False, "none"),
+                (missing, "aarch64", "", False, None),
+                (kvm, "x86_64", "fpu hypervisor", True, None)):
+            with self.subTest(tool=tool, machine=machine, flags=flags, root=root), \
+                 patch.object(metadata.os.path, "exists", return_value=root), \
+                 patch.object(metadata.platform, "machine", return_value=machine), \
+                 patch.object(metadata.subprocess, "run", side_effect=[tool]), \
+                 patch("builtins.open", mock_open(read_data=f"flags\t\t: {flags}\n")):
+                self.assertEqual(metadata.get_virtualization(), expected)
 
 
 class SocketTests(unittest.TestCase):
