@@ -350,7 +350,7 @@ def run(settings, arguments):
         with tempfile.TemporaryDirectory(
                 prefix="run-", dir=Path(settings["disk"]).parent) as directory:
             work = Path(directory)
-            system = systems()[settings["system"]]()
+            system = systems()[settings["system"]](**settings.get("options", {}))
             interpreter = settings["interpreter"]
             job = pack_job(work, Path(vmm).name, adapt(vmm, arguments, system.hypervisor),
                            Path(interpreter) if interpreter else None)
@@ -369,24 +369,26 @@ def run(settings, arguments):
     leave(status)
 
 
-def stand_in(vmm, system, carrier="openvmm"):
+def stand_in(vmm, system, carrier="openvmm", **options):
     """Return the path of an executable that runs vmm inside system.
 
     The path has the file name of vmm. It is removed when this process exits.
+    options go to the provider of the system.
     """
     providers = systems()
     if system not in providers:
         raise RuntimeError(f"Unknown nested system {system}. "
                            f"Available: {', '.join(sorted(providers)) or 'none'}")
     vmm, carrier = os.path.abspath(executable(vmm)), os.path.abspath(executable(carrier))
-    provided = providers[system]()
+    provided = providers[system](**options)
     if detect(carrier) not in CARRIERS.keys() & provided.carrier_arguments.keys():
         raise RuntimeError(f"{carrier} cannot carry the nested system {system}")
     directory = Path(tempfile.mkdtemp(prefix="rig-vmm-"))
     atexit.register(shutil.rmtree, directory, ignore_errors=True)
     image = prepare_image(provided)
     disk, interpreter = pack_vmm(vmm, directory)
-    settings = {"vmm": vmm, "system": system, "carrier": carrier, "disk": str(disk),
+    settings = {"vmm": vmm, "system": system, "options": options, "carrier": carrier,
+                "disk": str(disk),
                 "image": str(image),
                 "interpreter": str(interpreter) if interpreter else None}
     path = directory / Path(vmm).name

@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Nested runs with a fake carrier that runs the job on the host."""
 
+import json
 import os
 from pathlib import Path
 import shutil
@@ -168,6 +169,26 @@ class PackingTests(unittest.TestCase):
 
 
 class OptionTests(unittest.TestCase):
+    def test_options_of_a_stand_in_reach_the_provider_in_both_processes(self):
+        seen = []
+
+        def provider(**options):
+            seen.append(options)
+            return nested.System("fake", "fake", "", None, None, {},
+                                 carrier_arguments={"openvmm": ()})
+
+        with patch.object(nested, "systems", return_value={"fake": provider}), \
+             patch.object(nested, "detect", return_value="openvmm"), \
+             patch.object(nested, "prepare_image"), \
+             patch.object(nested, "pack_vmm", return_value=("disk", None)):
+            path = nested.stand_in("/bin/sh", "fake", "/bin/sh", kernel="/k")
+            settings = json.loads(eval(  # The script holds the settings as a literal.
+                path.read_text().split("json.loads(")[1].split("), sys.argv")[0]))
+            with patch.object(nested, "pack_job", side_effect=RuntimeError("enough")), \
+                 patch.object(nested.signal, "signal"), self.assertRaises(SystemExit):
+                nested.run({**settings, "disk": str(path)}, ["run"])
+        self.assertEqual(seen, [{"kernel": "/k"}] * 2)
+
     def test_only_the_vmm_of_a_nested_run_is_replaced(self):
         cases = ((["--vmm", "/v", "T1"], ["--vmm", "/s", "T1"]), (["--vmm=/v"], ["--vmm=/s"]),
                  (["-j", "2", "-m", "/v"], ["-j", "2", "-m", "/s"]))
