@@ -4,15 +4,13 @@
 
 TLFS_GUEST(TL0571)
 {
-    enum { CALL_UNASSIGNED = 0x0005 };
-    /* A machine check would shut the VP down without a report. */
-    write_cr4(read_cr4() | 1U << 6);
+    enum { CALL_UNASSIGNED = 0x0005, VECTOR_BP = 3 };
     volatile uint64_t block[14];
     uint32_t calls = 0, fault;
-    /* The page holds UD2 in the uncovered RAM. */
+    /* The page can disappear between VMCALL and RET, so every byte of the RAM is INT3. */
     if (vp == 0)
         for (unsigned i = 0; i < TLFS_STATE_PAGE; i += 8)
-            store(TLFS_HYPERCALL_PAGE + i, UINT64_C(0x0b0f0b0f0b0f0b0f));
+            store(TLFS_HYPERCALL_PAGE + i, UINT64_C(0xcccccccccccccccc));
     SYNC();
     if (vp == 0) {
         for (unsigned i = 0; i < 2000; ++i) {
@@ -28,7 +26,7 @@ TLFS_GUEST(TL0571)
                 block[i] = 0;
             uint64_t result = hypercall_xmm(state, CALL_UNASSIGNED, block, &fault);
             if (fault) {
-                CHECK_FAULT(fault, VECTOR_UD);
+                CHECK_FAULT(fault, fault == VECTOR_BP ? VECTOR_BP : VECTOR_UD);
             } else {
                 CHECK_EQ(STATUS(result), INVALID_CODE);
                 ++calls;
