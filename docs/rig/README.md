@@ -306,6 +306,7 @@ includes the headers it needs and compiles the listed sources itself.
 | `rig/clock.h` | `lib/rig/clock.c` | Elapsed time, timestamp counters, counter calibration and latency sampling |
 | `rig/vfio.h` | | The VFIO userspace ABI subset the library uses |
 | `rig/irq.h` | `lib/rig/irq.c` | MSI-X observation through VFIO without an IOMMU |
+| `rig/msix.h` | `lib/rig/msix.c` | MSI-X Capability layout, access to table entries and checks that change entries while a device of the suite interrupts |
 
 Compile these sources and every source that includes `rig/util.h` with
 `-DRIG_TAG='"tag"'`. Log lines and diagnostics carry that tag.
