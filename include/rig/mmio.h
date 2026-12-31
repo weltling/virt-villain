@@ -69,7 +69,9 @@ static inline int rig_phys_unmap(struct rig_phys_mapping *region)
  * Raw native endian accesses with compiler barriers, not hardware barriers.
  * The caller supplies an address aligned for the requested width.
  * ARM64 uses plain loads and stores without address writeback so KVM gets
- * valid syndrome information for MMIO emulation.
+ * valid syndrome information for MMIO emulation. x86 uses MOV with a general
+ * register, since a compiler may pick SSE instructions that KVM does not
+ * emulate.
  */
 static inline uint8_t rig_mmio_read8(const volatile void *addr)
 {
@@ -78,6 +80,11 @@ static inline uint8_t rig_mmio_read8(const volatile void *addr)
     __asm__ volatile("ldrb %w0, [%1]"
                      : "=r"(value) : "r"(addr) : "memory");
     return (uint8_t)value;
+#elif defined(__x86_64__)
+    uint8_t value;
+    __asm__ volatile("movb %1, %0"
+                     : "=q"(value) : "m"(*(const volatile uint8_t *)addr) : "memory");
+    return value;
 #else
     __asm__ volatile("" ::: "memory");
     uint8_t value = *(const volatile uint8_t *)addr;
@@ -93,6 +100,11 @@ static inline uint16_t rig_mmio_read16(const volatile void *addr)
     __asm__ volatile("ldrh %w0, [%1]"
                      : "=r"(value) : "r"(addr) : "memory");
     return (uint16_t)value;
+#elif defined(__x86_64__)
+    uint16_t value;
+    __asm__ volatile("movw %1, %0"
+                     : "=r"(value) : "m"(*(const volatile uint16_t *)addr) : "memory");
+    return value;
 #else
     __asm__ volatile("" ::: "memory");
     uint16_t value = *(const volatile uint16_t *)addr;
@@ -108,6 +120,11 @@ static inline uint32_t rig_mmio_read32(const volatile void *addr)
     __asm__ volatile("ldr %w0, [%1]"
                      : "=r"(value) : "r"(addr) : "memory");
     return value;
+#elif defined(__x86_64__)
+    uint32_t value;
+    __asm__ volatile("movl %1, %0"
+                     : "=r"(value) : "m"(*(const volatile uint32_t *)addr) : "memory");
+    return value;
 #else
     __asm__ volatile("" ::: "memory");
     uint32_t value = *(const volatile uint32_t *)addr;
@@ -121,6 +138,9 @@ static inline void rig_mmio_write8(volatile void *addr, uint8_t value)
 #if defined(__aarch64__)
     __asm__ volatile("strb %w0, [%1]"
                      : : "r"((uint32_t)value), "r"(addr) : "memory");
+#elif defined(__x86_64__)
+    __asm__ volatile("movb %1, %0"
+                     : "=m"(*(volatile uint8_t *)addr) : "q"(value) : "memory");
 #else
     __asm__ volatile("" ::: "memory");
     *(volatile uint8_t *)addr = value;
@@ -133,6 +153,9 @@ static inline void rig_mmio_write16(volatile void *addr, uint16_t value)
 #if defined(__aarch64__)
     __asm__ volatile("strh %w0, [%1]"
                      : : "r"((uint32_t)value), "r"(addr) : "memory");
+#elif defined(__x86_64__)
+    __asm__ volatile("movw %1, %0"
+                     : "=m"(*(volatile uint16_t *)addr) : "r"(value) : "memory");
 #else
     __asm__ volatile("" ::: "memory");
     *(volatile uint16_t *)addr = value;
@@ -145,6 +168,9 @@ static inline void rig_mmio_write32(volatile void *addr, uint32_t value)
 #if defined(__aarch64__)
     __asm__ volatile("str %w0, [%1]"
                      : : "r"(value), "r"(addr) : "memory");
+#elif defined(__x86_64__)
+    __asm__ volatile("movl %1, %0"
+                     : "=m"(*(volatile uint32_t *)addr) : "r"(value) : "memory");
 #else
     __asm__ volatile("" ::: "memory");
     *(volatile uint32_t *)addr = value;
