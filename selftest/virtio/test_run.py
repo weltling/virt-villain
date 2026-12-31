@@ -585,6 +585,27 @@ def test_run_rejects_out_of_range_options():
         assert option in result.stderr
 
 
+def test_uefi_reports_all_missing_inputs():
+    result = subprocess.run(
+        [sys.executable, RUN, "virtio", "--vmm", MOCK_LINK,
+         "--boot", "uefi", "PASS"],
+        capture_output=True, text=True, cwd=ROOT_DIR)
+    assert result.returncode == 1, result.stdout + result.stderr
+    for detail in (
+            "missing required options --kernel, --firmware and --esp",
+            "--kernel PATH: an x86_64 Linux bzImage",
+            '`make virtio-kernel KERNEL_ARGS="--arch x86_64"`',
+            "--firmware PATH: firmware for the selected VMM",
+            "--esp PATH: a directory containing EFI/BOOT/BOOTX64.EFI",
+            "docs/virtio/README.md"):
+        assert detail in result.stderr
+
+    result = run_runner("--boot", "uefi", "PASS")
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "missing required options --firmware and --esp" in result.stderr
+    assert "--kernel PATH:" not in result.stderr
+
+
 def test_run_reports_missing_vmm_before_execution():
     with tempfile.TemporaryDirectory() as directory:
         vmm = os.path.join(directory, "qemu-system-x86_64")
