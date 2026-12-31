@@ -170,7 +170,7 @@ $(eval $(call rig_archive,virtio-fuzz-initramfs,$(VIRTIO_TARGET)/fuzz,$(VIRTIO_T
 $(eval $(call rig_archive,virtio-perf-initramfs,$(VIRTIO_TARGET)/perf,$(VIRTIO_TARGET)/perf-initramfs.cpio.gz))
 
 virtio-kernel:
-	$(Q)./build-kernel virtio $(foreach config,$(KERNEL_CONFIGS),--config "$(config)") $(KERNEL_ARGS)
+	+$(Q)./build-kernel virtio $(foreach config,$(KERNEL_CONFIGS),--config "$(config)") $(KERNEL_ARGS)
 
 selftest-virtio: selftest/virtio/test_lib
 	@./selftest/virtio/test_lib
@@ -228,7 +228,7 @@ mshv-build:
 	+$(Q)$(PYTHON) -m mshv.build $(or $(strip $(MSHV_BUILD_GOALS)),initramfs)
 
 mshv-kernel:
-	$(Q)./build-kernel mshv $(if $(strip $(MSHV_SOURCE)),--source "$(MSHV_SOURCE)") $(KERNEL_ARGS)
+	+$(Q)./build-kernel mshv $(if $(strip $(MSHV_SOURCE)),--source "$(MSHV_SOURCE)") $(KERNEL_ARGS)
 
 mshv-kselftest:
 	$(Q)$(PYTHON) -m mshv.kselftest --source "$(MSHV_SOURCE)"

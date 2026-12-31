@@ -31,8 +31,9 @@ def kernel(context):
     command.extend([
         "--output", context.target / "kernel",
         "--cache-dir", context.target / "kernel-cache", "--offline",
-        "--build-user", "mshv-villain",
-        "--jobs", str(len(os.sched_getaffinity(0)))])
+        "--build-user", "mshv-villain"])
+    if not rig_kernel.parallel_make(context.variables):
+        command.extend(["--jobs", str(len(os.sched_getaffinity(0)))])
     command.extend(shlex.split(context.variables.get("KERNEL_ARGS", "")))
     environment = dict(context.variables)
     overrides = context.variables.get("RIG_BUILD_OVERRIDES", "").split()

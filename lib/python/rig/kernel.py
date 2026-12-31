@@ -111,6 +111,16 @@ def verify_config(requested, actual, *, allow_adjustments=False):
                            + ", ".join(missing))
 
 
+def parallel_make(environment=None):
+    """Return whether the environment requests parallel GNU Make jobs."""
+    variables = os.environ if environment is None else environment
+    flags = variables.get("MAKEFLAGS", "").split()
+    return any(flag in ("-j", "--jobs")
+               or flag.startswith(("-j", "--jobs=", "--jobserver-auth=",
+                                   "--jobserver-fds="))
+               for flag in flags)
+
+
 def kernel_url(version):
     major = version.split(".", 1)[0]
     return f"https://cdn.kernel.org/pub/linux/kernel/v{major}.x/linux-{version}.tar.xz"
@@ -501,13 +511,17 @@ def build(args):
             command.append(f"CROSS_COMPILE={args.cross_compile}")
         if "RUSTC" in env:
             command.append(f"RUSTC={env['RUSTC']}")
-        subprocess.run(command + ["allnoconfig"], env=env, check=True)
+        subprocess.run(command + ["allnoconfig"], env=env, check=True, close_fds=False)
         actual = (output / ".config").read_text()
         verify_config(strict, actual)
         if args.base_config:
             verify_config(requested, actual, allow_adjustments=True)
         targets = ["vmlinux", "bzImage"] if arch == "x86" else ["Image"]
-        subprocess.run(command + [f"-j{args.jobs}"] + targets, env=env, check=True)
+        jobs = args.jobs
+        if jobs is None and not parallel_make(env):
+            jobs = 4
+        build_command = command + ([f"-j{jobs}"] if jobs is not None else []) + targets
+        subprocess.run(build_command, env=env, check=True, close_fds=False)
         images = (
             {"vmlinux": output / "vmlinux",
              "bzImage": output / "arch/x86/boot/bzImage"}
@@ -587,14 +601,15 @@ def parse_args(argv=None):
                         help="Atomically write produced image paths and build metadata as JSON")
     parser.add_argument("--arch", choices=("x86_64", "aarch64"),
                         default=platform.machine(), help="Target architecture, default: host")
-    parser.add_argument("--jobs", type=int, default=4, help="Parallel build jobs, default: 4")
+    parser.add_argument("--jobs", type=int,
+                        help="Set parallel build jobs, default: inherit Make or use 4")
     parser.add_argument("--cross-compile", default="", help="Cross compiler executable prefix")
     parser.add_argument("--source-date-epoch", type=int,
                         help="Reproducible build timestamp as Unix seconds")
     args = parser.parse_args(argv)
     if args.arch not in ("x86_64", "aarch64"):
         parser.error("specify a supported --arch")
-    if args.jobs < 1:
+    if args.jobs is not None and args.jobs < 1:
         parser.error("--jobs must be positive")
     if bool(args.git_url) != bool(args.ref):
         parser.error("--git-url and --ref must be supplied together")
@@ -624,6 +639,10 @@ def parse_args(argv=None):
 
 def main(argv=None):
     args = parse_args(argv)
+    flags = os.environ.get("MAKEFLAGS", "").split()
+    short = flags[0] if flags and not flags[0].startswith("-") else ""
+    if "n" in short or {"--dry-run", "--just-print", "--recon"} & set(flags):
+        return
     try:
         build(args)
     except (OSError, RuntimeError, subprocess.CalledProcessError,
