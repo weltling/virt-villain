@@ -34,6 +34,14 @@ class GuestLibraryTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("IRQ observer host checks passed", result.stdout)
 
+    def test_msix_layout_and_device_checks(self):
+        result = self.build_and_run(
+            ROOT / "selftest/rig/test_msix.c", ROOT / "lib/rig/msix.c",
+            ROOT / "lib/rig/pci.c", ROOT / "lib/rig/pci_cap.c",
+            flags=("-DSTRESS_MS=50", "-DDELIVERY_MS=200", "-DSETTLE_MS=20", "-pthread"))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("MSI-X host checks passed", result.stdout)
+
     def test_guest_catalog_io_pci_and_performance_helpers(self):
         result = self.build_and_run(*(ROOT / source for source in (
             "selftest/rig/test_guest_core.c", "lib/rig/io.c", "lib/rig/perf.c",
@@ -49,7 +57,7 @@ class GuestLibraryTests(unittest.TestCase):
     def test_sources_use_the_suite_tag_and_require_it(self):
         with tempfile.TemporaryDirectory() as work:
             for source in ("lib/rig/pci.c", "lib/rig/pci_cap.c",
-                           "lib/rig/irq.c", "lib/rig/util.c"):
+                           "lib/rig/irq.c", "lib/rig/msix.c", "lib/rig/util.c"):
                 subprocess.run(["cc", *FLAGS, "-c", "-o", str(Path(work) / "out.o"),
                                 str(ROOT / source)], check=True, capture_output=True)
                 if source == "lib/rig/irq.c":
