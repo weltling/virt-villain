@@ -32,7 +32,6 @@
 #define DEVCTL_PAYLOAD 0x00e0
 #define LNKCTL_KEPT 0x03c8
 #define LNKCTL2_HASD 0x0020
-#define MSIX_TABLE 0x04
 
 struct flr {
     const struct machine_express *function;
@@ -58,26 +57,22 @@ static int write16(const struct flr *flr, unsigned offset, uint32_t value, char 
 /* Find MSI-X Table entry 0 in a memory BAR. Return 1, 0 when absent or -1. */
 static int msix_entry(struct flr *flr, char *error, size_t error_size)
 {
-    struct pci_cap_iterator iterator = {0};
-    uint8_t id;
-    int position;
-    while ((position = pci_cap_next(flr->fd, &iterator, &id, error, error_size)) > 0)
-        if (id == PCI_CAP_ID_MSIX)
-            break;
-    if (position <= 0)
-        return position;
-    flr->msix = (uint8_t)position;
-    uint32_t table;
+    struct rig_msix_layout layout;
+    int found = rig_msix_layout(flr->fd, &layout, error, error_size);
+    if (found <= 0)
+        return found;
+    flr->msix = layout.capability;
+    if (layout.table_bar > 5)
+        return 0;
     uint64_t start, size;
     struct machine_bar bar;
-    if (machine_cfg_read(flr->fd, flr->msix + MSIX_TABLE, 4, &table, error, error_size) < 0 ||
-        (table & 7) > 5 || machine_bar_read(flr->fd, table & 7, &bar, error, error_size) < 0 ||
-        machine_bar_resource(&flr->function->function, table & 7, &start, &size, error,
+    if (machine_bar_read(flr->fd, layout.table_bar, &bar, error, error_size) < 0 ||
+        machine_bar_resource(&flr->function->function, layout.table_bar, &start, &size, error,
                              error_size) < 0)
-        return (table & 7) > 5 ? 0 : -1;
-    if (bar.io || (table & ~UINT32_C(7)) + 16 > size)
+        return -1;
+    if (bar.io || layout.table_offset + RIG_MSIX_ENTRY_SIZE > size)
         return 0;
-    flr->table = start + (table & ~UINT32_C(7));
+    flr->table = start + layout.table_offset;
     return 1;
 }
 

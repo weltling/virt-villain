@@ -438,25 +438,17 @@ int machine_bar_size(int fd, const struct machine_bar *bar, uint32_t readback[2]
 
 int machine_msix_table(int fd, unsigned *bar, uint64_t *offset, char *error, size_t error_size)
 {
-    struct pci_cap_iterator iterator = {0};
-    uint8_t id;
-    int position;
-    while ((position = pci_cap_next(fd, &iterator, &id, error, error_size)) > 0) {
-        if (id != PCI_CAP_ID_MSIX)
-            continue;
-        uint32_t table;
-        if (pci_cfg_read_checked(fd, (uint32_t)position + 4, &table, sizeof(table),
-                                 error, error_size) < 0)
-            return -1;
-        *bar = table & 7;
-        *offset = table & ~UINT32_C(7);
-        if (*bar > 5) {
-            snprintf(error, error_size, "MSI-X table BIR %u is reserved", *bar);
-            return -1;
-        }
-        return 1;
+    struct rig_msix_layout layout;
+    int found = rig_msix_layout(fd, &layout, error, error_size);
+    if (found <= 0)
+        return found;
+    if (layout.table_bar > 5) {
+        snprintf(error, error_size, "MSI-X table BIR %u is reserved", layout.table_bar);
+        return -1;
     }
-    return position < 0 ? -1 : 0;
+    *bar = layout.table_bar;
+    *offset = layout.table_offset;
+    return 1;
 }
 
 int machine_bar_resource(const struct machine_function *function, unsigned index,
@@ -658,6 +650,26 @@ int machine_probe_enable(struct machine_probe *probe, char *error, size_t error_
         return -1;
     }
     return 0;
+}
+
+int machine_probe_msix(struct machine_probe *probe, struct rig_msix *msix, char *error,
+                       size_t error_size)
+{
+    struct machine_bar bar;
+    memset(msix, 0, sizeof(*msix));
+    msix->fd = probe->fd;
+    if (rig_msix_layout(probe->fd, &msix->layout, error, error_size) != 1)
+        return -1;
+    if (msix->layout.pba_bar > 5) {
+        snprintf(error, error_size, "%s: MSI-X PBA BIR %u is reserved",
+                 machine_pci_name(&probe->function), msix->layout.pba_bar);
+        return -1;
+    }
+    if (machine_probe_enable(probe, error, error_size) < 0 ||
+        machine_bar_read(probe->fd, msix->layout.pba_bar, &bar, error, error_size) < 0)
+        return -1;
+    return rig_msix_map(msix, probe->bar.address + msix->layout.table_offset,
+                        bar.address + msix->layout.pba_offset, error, error_size);
 }
 
 uint64_t machine_probe_register(const struct machine_probe *probe, uint64_t bar_address)

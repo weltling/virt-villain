@@ -86,7 +86,7 @@ def build(root):
                  "lib/machine/legacy.c", "lib/machine/pci.c", "lib/machine/port.c",
                  "lib/machine/primecell.c", "lib/machine/resource.c", "lib/machine/smbios.c",
                  "lib/machine/sriov.c", "lib/machine/uart.c", "lib/rig/irq.c",
-                 "lib/rig/pci.c", "lib/rig/pci_cap.c", "lib/rig/platform.c",
+                 "lib/rig/msix.c", "lib/rig/pci.c", "lib/rig/pci_cap.c", "lib/rig/platform.c",
                  "lib/rig/util.c"]
         others = {name for name, (arch, _) in INSTRUCTIONS.items() if arch != build_arch()}
         for name, (_, helper) in INSTRUCTIONS.items():

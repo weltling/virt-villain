@@ -318,8 +318,8 @@ class GuestHelperTests(unittest.TestCase):
     def test_guest_helpers_and_uart_overrun(self):
         sources = ["selftest/machine/test_guest.c", "lib/machine/pci.c", "lib/machine/acpi.c",
                    "lib/machine/acpidbg.c", "lib/machine/aml.c", "lib/machine/device.c",
-                   "lib/machine/emu.c", "lib/machine/resource.c", "lib/rig/pci.c",
-                   "lib/rig/pci_cap.c", "lib/rig/platform.c", "lib/rig/util.c"]
+                   "lib/machine/emu.c", "lib/machine/resource.c", "lib/rig/msix.c",
+                   "lib/rig/pci.c", "lib/rig/pci_cap.c", "lib/rig/platform.c", "lib/rig/util.c"]
         sources += [helper for arch, helper in suite.INSTRUCTIONS.values()
                     if arch == target.host_arch()]
         with tempfile.TemporaryDirectory() as work:

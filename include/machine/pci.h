@@ -5,6 +5,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include "rig/mmio.h"
+#include "rig/msix.h"
 
 /* PCI Express Base 6.4 section 7.5.1 */
 #define PCI_VENDOR_ID 0x00
@@ -168,6 +169,9 @@ int machine_probes(struct machine_probe **probes, size_t *count, char *error, si
 void machine_probes_release(struct machine_probe *probes, size_t count);
 /* Enable the function and its bridges, then set Memory Space Enable. */
 int machine_probe_enable(struct machine_probe *probe, char *error, size_t error_size);
+/* Enable the function and map its MSI-X Table and PBA. Release with rig_msix_unmap(). */
+int machine_probe_msix(struct machine_probe *probe, struct rig_msix *msix, char *error,
+                       size_t error_size);
 uint64_t machine_probe_register(const struct machine_probe *probe, uint64_t bar_address);
 /* Write value through the probe register at bar_address and read the register back. */
 int machine_probe_roundtrip(const struct machine_probe *probe, uint64_t bar_address,

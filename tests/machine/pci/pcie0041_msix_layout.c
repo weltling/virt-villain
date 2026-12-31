@@ -24,12 +24,8 @@
 #include "machine/port.h"
 #include "rig/pci.h"
 
-#define MSIX_TABLE 0x04
-#define MSIX_PBA 0x08
-#define MSIX_SIZE 0x07ff
 #define MSIX_RESERVED 0x3800
-#define ENTRY_SIZE 16
-#define VECTOR_MASK 1u
+#define ENTRY_SIZE RIG_MSIX_ENTRY_SIZE
 
 struct structure {
     const char *name;
@@ -113,7 +109,7 @@ static unsigned check_entries(const char *name, int fd, uint8_t capability, uint
         if (address & 3)
             MACHINE_REPORT(failures, "%s entry %u Message Address 0x%08" PRIx32 " has bits 1:0"
                            " set", name, k, address);
-        if (control != VECTOR_MASK)
+        if (control != RIG_MSIX_MASK)
             MACHINE_REPORT(failures, "%s entry %u Vector Control is 0x%08" PRIx32 ", the"
                            " default is 0x00000001", name, k, control);
     }
@@ -175,12 +171,12 @@ static unsigned check_function(const struct machine_function *function, int fd, 
 {
     const char *name = machine_pci_name(function);
     unsigned failures = 0, count = 0;
-    uint8_t capability = 0, id;
+    struct rig_msix_layout layout;
+    uint8_t id;
     struct pci_cap_iterator iterator = {0};
     int position;
     while ((position = pci_cap_next(fd, &iterator, &id, error, error_size)) > 0)
-        if (id == PCI_CAP_ID_MSIX && !count++)
-            capability = (uint8_t)position;
+        count += id == PCI_CAP_ID_MSIX;
     if (position < 0) {
         *status = -1;
         return 0;
@@ -190,11 +186,11 @@ static unsigned check_function(const struct machine_function *function, int fd, 
     if (!count)
         return failures;
     *found = 1;
-    uint32_t message, table, pba, readback;
-    if (machine_cfg_read(fd, capability + PCI_MSIX_FLAGS, 2, &message, error, error_size) < 0 ||
-        machine_cfg_read(fd, capability + MSIX_TABLE, 4, &table, error, error_size) < 0 ||
-        machine_cfg_read(fd, capability + MSIX_PBA, 4, &pba, error, error_size) < 0 ||
-        machine_cfg_try(fd, capability + PCI_MSIX_FLAGS, 2, MSIX_RESERVED, MSIX_RESERVED,
+    uint32_t message, readback;
+    if (rig_msix_layout(fd, &layout, error, error_size) != 1 ||
+        machine_cfg_read(fd, layout.capability + PCI_MSIX_FLAGS, 2, &message, error,
+                         error_size) < 0 ||
+        machine_cfg_try(fd, layout.capability + PCI_MSIX_FLAGS, 2, MSIX_RESERVED, MSIX_RESERVED,
                         &readback, error, error_size) < 0) {
         *status = -1;
         return failures;
@@ -205,10 +201,9 @@ static unsigned check_function(const struct machine_function *function, int fd, 
     else if (readback & MSIX_RESERVED)
         MACHINE_REPORT(failures, "%s Message Control keeps reserved bits 13:11 written as 1,"
                        " 0x%04" PRIx32, name, readback);
-    unsigned entries = (message & MSIX_SIZE) + 1;
     struct structure structures[2] = {
-        {"Table", table & 7, table & ~UINT32_C(7), (uint64_t)entries * ENTRY_SIZE, 0, 0},
-        {"PBA", pba & 7, pba & ~UINT32_C(7), (entries + 63) / 64 * 8ull, 0, 0},
+        {"Table", layout.table_bar, layout.table_offset, rig_msix_table_size(&layout), 0, 0},
+        {"PBA", layout.pba_bar, layout.pba_offset, rig_msix_pba_size(&layout), 0, 0},
     };
     int usable[2];
     for (unsigned i = 0; i < 2; ++i) {
@@ -232,10 +227,10 @@ static unsigned check_function(const struct machine_function *function, int fd, 
             *status = -1;
             return failures;
         }
-        failures += check_entries(name, fd, capability, message,
+        failures += check_entries(name, fd, layout.capability, message,
                                   structures[0].start + structures[0].offset,
-                                  structures[1].start + structures[1].offset, entries, error,
-                                  error_size, status);
+                                  structures[1].start + structures[1].offset, layout.entries,
+                                  error, error_size, status);
     }
     return failures;
 }
