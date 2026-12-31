@@ -72,6 +72,8 @@ Use `./run machine --list` for all IDs and their specification references. Omitt
 
 BAR tests use driverless functions with an MSI-X table in a memory BAR. The guest writes the Message Data of table entry 0 through `/dev/mem` and reads it back to find where a BAR decodes. This needs no device protocol. A test reports SKIP when the VM offers no such function.
 
+MSI-X tests that need an interrupt use the admin queue of an NVMe controller without a driver. They report SKIP on a VMM without one, such as Cloud Hypervisor. PCIE0072 needs a device with both MSI and MSI-X, which only QEMU provides.
+
 EMUA and EMUX tests run each instruction on RAM and on a device register and compare the registers, flags, memory and exceptions. On KVM the emulator belongs to the kernel and on MSHV to the VMM. Use a [nested run](../rig/README.md#nested-runs) to test the emulator of the VMM on a KVM host. Run EMUX on an Intel and on an AMD host, since the CPUs describe an access differently to the hypervisor. On ARM64 the CPU describes simple loads and stores, so these must work, while other forms may raise a fault in the guest but must not end the VM.
 
 EMUX, IOAPIC and LEGACY tests need an x86_64 host and EMUA and PL tests an ARM64 host. On the other architecture the runner reports SKIP without starting a VM.
