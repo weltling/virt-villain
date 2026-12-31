@@ -12,6 +12,9 @@ LDFLAGS ?= -static
 STRIP ?= strip
 V ?= 0
 Q = $(if $(filter 1,$(V)),,@)
+make_silent = $(findstring s,$(filter-out -%,$(firstword $(MAKEFLAGS))))
+build_progress = $(if $(or $(make_silent),$(filter 1,$(V))),,\
+                  @printf '  %-4s %s\n' '$(1)' "$(patsubst $(CURDIR)/%,%,$(2))")
 PYTHON_PATH = lib/python
 PYTHON = PYTHONPATH="$(CURDIR)/$(PYTHON_PATH)" python3
 KERNEL_CONFIGS ?=
@@ -28,10 +31,12 @@ HELP_LINES += "clean-rig: Remove generated Rig outputs"
 define rig_guest
 $(1): $(patsubst %.c,$(2)/%.o,$(3))
 	@mkdir -p $$(dir $$@)
+	$$(call build_progress,LD,$$@)
 	$$(Q)$$(CC) $$(CFLAGS) $$(LDFLAGS) -o $$@ $$^
 
 $(2)/%.o: %.c Makefile
 	@mkdir -p $$(dir $$@)
+	$$(call build_progress,CC,$$<)
 	$$(Q)$$(CC) $$(CFLAGS) -MMD -MP $(4) $$(call fortify_cppflags,$$(CFLAGS) $(4)) -c -o $$@ $$<
 
 -include $(patsubst %.c,$(2)/%.d,$(3))
@@ -39,6 +44,7 @@ endef
 
 define rig_archive
 $(1): $(2)
+	$$(call build_progress,CPIO,$(3))
 	$$(Q)$$(PYTHON) -m rig.initramfs --init "$$<" --output "$(3)" --strip "$$(STRIP)"
 endef
 
@@ -149,10 +155,12 @@ $(VIRTIO_ORACLE_CAT_STAMP): virtio-oracle-categories-check
 
 $(VIRTIO_TARGET)/oracle: $(VIRTIO_ORACLE_OBJS) $(VIRTIO_ORACLE_CAT_STAMP)
 	@mkdir -p $(dir $@)
+	$(call build_progress,LD,$@)
 	$(Q)$(CC) $(CFLAGS) $(LDFLAGS) $(VIRTIO_ORACLE_WRAPFLAGS) -o $@ $(VIRTIO_ORACLE_OBJS) -lpthread
 
 $(VIRTIO_ORACLE_OBJDIR)/%.o: %.c Makefile
 	@mkdir -p $(dir $@)
+	$(call build_progress,CC,$<)
 	$(Q)$(CC) $(CFLAGS) -MMD -MP $(VIRTIO_ORACLE_CPPFLAGS) $(call fortify_cppflags,$(CFLAGS)) -c -o $@ $<
 
 -include $(patsubst %.c,$(VIRTIO_ORACLE_OBJDIR)/%.d,$(VIRTIO_ORACLE_SRCS))
@@ -174,6 +182,7 @@ selftest/virtio/test_lib: selftest/virtio/test_lib.c $(wildcard include/virtio/*
                         $(wildcard include/rig/*.h) lib/virtio/perf_engine.c \
                         lib/virtio/vring.c lib/virtio/vring_packed.c lib/rig/perf.c \
                         lib/rig/platform.c lib/rig/util.c Makefile
+	$(call build_progress,CC,$@)
 	$(Q)$(CC) -O2 -Wall -Wextra $(VIRTIO_CPPFLAGS) $(call fortify_cppflags,-O2) -o $@ selftest/virtio/test_lib.c \
 	  lib/virtio/perf_engine.c lib/virtio/vring.c lib/virtio/vring_packed.c \
 	  lib/rig/perf.c lib/rig/platform.c lib/rig/util.c
@@ -305,6 +314,7 @@ help:
 	  "clean-kernel-trees: Remove kernel sources and build trees but keep the images" \
 	  "help: Show targets" $(HELP_LINES)
 	@printf '%s\n' \
+	  "Use V=1 for full build commands or make -s to hide progress." \
 	  "KERNEL_CONFIGS selects ordered config files. Later files override earlier values." \
 	  "KERNEL_ARGS adds builder options. Custom configs require --output DIR." \
 	  "RUSTC selects the kernel Rust compiler."

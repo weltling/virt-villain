@@ -39,6 +39,8 @@ Each tool takes the suite name as its first argument and works from any director
 
 `make` builds every suite that supports the compiler target and `make virtio`, `make mshv`, `make tlfs` or `make machine` builds one. Each suite builds into its own directory under `target`. Set `CC=musl-gcc` to build with musl. `make help` lists all targets, including the fuzzing and performance guests and the guest kernels.
 
+Builds show short progress lines. Use `V=1` for full build commands or `make -s` to hide progress.
+
 ## Reporting VMM bugs
 
 If a test crashes or hangs a VMM or corrupts its memory, report it privately to that project as described in [SECURITY.md](SECURITY.md).

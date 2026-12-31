@@ -123,6 +123,8 @@ class BuildTests(unittest.TestCase):
     def test_make_goals_share_outputs_and_metadata(self):
         result = self.make("init", "V=1")
         self.assertIn("-D_FORTIFY_SOURCE=2", result.stdout)
+        self.assertNotIn("  CC ", result.stdout)
+        self.assertNotIn("  LD ", result.stdout)
         suite = self.load()
         self.assertEqual(suite.binary, self.root / "target/guest/init")
         self.assertTrue(suite.binary.is_file())
@@ -133,10 +135,18 @@ class BuildTests(unittest.TestCase):
 
     def test_parallel_goals_prepare_once_and_do_not_build_kernel_implicitly(self):
         result = self.make("-j8", "init", "initramfs")
+        self.assertIn(f"  CC   {self.root / 'main.c'}\n", result.stdout)
+        self.assertIn(f"  LD   {self.root / 'target/guest/init'}\n", result.stdout)
+        self.assertNotIn("-D_FORTIFY_SOURCE", result.stdout)
         self.assertNotIn("jobserver unavailable", result.stderr)
         self.assertEqual((self.root / "events").read_text().splitlines(), ["prepare"])
         self.assertTrue((self.root / "target/guest/initramfs.cpio.gz").is_file())
         self.assertFalse((self.root / "target/produced-kernel").exists())
+
+    def test_silent_make_hides_build_progress(self):
+        result = self.make("-s", "init")
+        self.assertEqual(result.stdout, "")
+        self.assertTrue((self.root / "target/guest/init").is_file())
 
     def test_default_goal_packages_archive(self):
         self.make()
