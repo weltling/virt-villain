@@ -10,6 +10,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -681,9 +682,9 @@ class BuildTests(unittest.TestCase):
             users = []
             run = subprocess.run
 
-            def make(command, env, check):
+            def make(command, env, check, **kwargs):
                 users.append(env["KBUILD_BUILD_USER"])
-                return run(command, env=env, check=check)
+                return run(command, env=env, check=check, **kwargs)
 
             args = parse_args([
                 "--source", str(source), "--config", str(config), "--offline",
@@ -781,9 +782,10 @@ class BuildTests(unittest.TestCase):
                     args = parse_args(options)
                     commands = []
 
-                    def make(command, env, check):
+                    def make(command, env, check, **kwargs):
                         commands.append(command)
                         self.assertTrue(check)
+                        self.assertFalse(kwargs["close_fds"])
                         self.assertEqual(env["SOURCE_DATE_EPOCH"], "123")
                         output = Path(next(arg[2:] for arg in command
                                            if arg.startswith("O=")))
@@ -904,6 +906,54 @@ class BuildTests(unittest.TestCase):
 
 @unittest.skipUnless(shutil.which("make"), "Make unavailable")
 class FixtureBuildTests(unittest.TestCase):
+    def test_parallel_make_jobserver_is_shared_with_kernel_build(self):
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            source = root / "source"
+            source.mkdir()
+            (source / "Makefile").write_text(
+                ".PHONY: allnoconfig vmlinux bzImage\n"
+                "allnoconfig:\n"
+                '\tmkdir -p "$(O)"\n'
+                '\tcp "$(KCONFIG_ALLCONFIG)" "$(O)/.config"\n'
+                '\tprintf "%s\\n" "$(MAKEFLAGS)" > "$(O)/config-makeflags"\n'
+                "vmlinux:\n"
+                '\tprintf "fixture image" > "$(O)/vmlinux"\n'
+                "bzImage:\n"
+                '\tprintf "%s\\n" "$(MAKEFLAGS)" > "$(O)/bzImage-makeflags"\n'
+                '\tmkdir -p "$(O)/arch/x86/boot"\n'
+                '\tprintf "fixture image" > "$(O)/arch/x86/boot/bzImage"\n')
+            config = root / "config"
+            config.write_text("CONFIG_FIXTURE=y\n")
+            output = root / "output"
+            command = [
+                sys.executable, "-m", "rig.kernel",
+                "--source", str(source), "--config", str(config),
+                "--output", str(output), "--cache-dir", str(root / "cache"),
+                "--offline", "--arch", "x86_64", "--build-user", "rig-test"]
+            (root / "Makefile").write_text(
+                ".PHONY: kernel\n"
+                "kernel:\n"
+                f"\t+@PYTHONPATH={shlex.quote(str(ROOT / 'lib/python'))} "
+                f"{shlex.join(command)}\n")
+            environment = dict(os.environ)
+            for name in ("MAKEFLAGS", "MAKEOVERRIDES", "MAKELEVEL", "MFLAGS"):
+                environment.pop(name, None)
+            result = subprocess.run(
+                ["make", "--no-print-directory", "-j8", "-C", str(root), "kernel"],
+                env=environment, capture_output=True, text=True, check=True, timeout=30)
+            self.assertNotIn("jobserver unavailable", result.stderr)
+            flags = (output / "x86_64/bzImage-makeflags").read_text()
+            self.assertRegex(flags, r"--jobserver-(?:auth|fds)=")
+            self.assertNotRegex(flags, r"(?:^|\s)-j4(?:\s|$)")
+
+    def test_kernel_make_dry_run_does_not_start_the_builder(self):
+        result = subprocess.run(
+            ["make", "--no-print-directory", "-n", "-C", str(ROOT), "virtio-kernel"],
+            capture_output=True, text=True, check=True, timeout=20)
+        self.assertIn("./build-kernel virtio", result.stdout)
+        self.assertNotIn("Build failed:", result.stderr)
+
     def test_explicit_rust_compiler_reaches_configuration_and_compilation(self):
         for compiler in (None, "false"):
             with self.subTest(compiler=compiler), tempfile.TemporaryDirectory() as work:

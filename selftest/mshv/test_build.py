@@ -11,10 +11,13 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from types import SimpleNamespace
+from unittest.mock import Mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "lib/python"))
 RIG = ROOT
+from mshv import build as MSHV_BUILD  # noqa: E402
 
 
 def install_shared_files(root):
@@ -102,6 +105,22 @@ class KernelConfigTests(unittest.TestCase):
 
 @unittest.skipUnless(shutil.which("make"), "Make required for build checks")
 class BuildTests(unittest.TestCase):
+    def test_kernel_policy_uses_parallel_make_jobserver(self):
+        context = SimpleNamespace(
+            variables={
+                "MSHV_SOURCE": "/kernel/source",
+                "KERNEL_CONFIGS": "",
+                "KERNEL_ARGS": "",
+                "RIG_BUILD_OVERRIDES": "",
+                "MAKEFLAGS": "-j8 --jobserver-auth=3,4",
+            },
+            root=ROOT,
+            target=Path("/kernel/output"),
+            build_kernel=Mock())
+        MSHV_BUILD.kernel(context)
+        command = context.build_kernel.call_args.args[0]
+        self.assertNotIn("--jobs", command)
+
     def test_relocated_selftests_import_the_shared_tree(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary) / "tree"
