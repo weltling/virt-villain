@@ -133,6 +133,26 @@ static inline uint32_t rig_mmio_read32(const volatile void *addr)
 #endif
 }
 
+static inline uint64_t rig_mmio_read64(const volatile void *addr)
+{
+#if defined(__aarch64__)
+    uint64_t value;
+    __asm__ volatile("ldr %x0, [%1]"
+                     : "=r"(value) : "r"(addr) : "memory");
+    return value;
+#elif defined(__x86_64__)
+    uint64_t value;
+    __asm__ volatile("movq %1, %0"
+                     : "=r"(value) : "m"(*(const volatile uint64_t *)addr) : "memory");
+    return value;
+#else
+    __asm__ volatile("" ::: "memory");
+    uint64_t value = *(const volatile uint64_t *)addr;
+    __asm__ volatile("" ::: "memory");
+    return value;
+#endif
+}
+
 static inline void rig_mmio_write8(volatile void *addr, uint8_t value)
 {
 #if defined(__aarch64__)
@@ -174,6 +194,21 @@ static inline void rig_mmio_write32(volatile void *addr, uint32_t value)
 #else
     __asm__ volatile("" ::: "memory");
     *(volatile uint32_t *)addr = value;
+    __asm__ volatile("" ::: "memory");
+#endif
+}
+
+static inline void rig_mmio_write64(volatile void *addr, uint64_t value)
+{
+#if defined(__aarch64__)
+    __asm__ volatile("str %x0, [%1]"
+                     : : "r"(value), "r"(addr) : "memory");
+#elif defined(__x86_64__)
+    __asm__ volatile("movq %1, %0"
+                     : "=m"(*(volatile uint64_t *)addr) : "r"(value) : "memory");
+#else
+    __asm__ volatile("" ::: "memory");
+    *(volatile uint64_t *)addr = value;
     __asm__ volatile("" ::: "memory");
 #endif
 }
