@@ -524,30 +524,49 @@ static void on_bus_error(int signal)
     siglongjmp(*bus_error_target, 1);
 }
 
+int machine_try_access(void (*access)(void *context), void *context)
+{
+    static const struct sigaction action = {.sa_handler = on_bus_error};
+    sigjmp_buf target;
+    volatile int completed = 0;
+    if (sigaction(SIGBUS, &action, NULL) < 0)
+        return -1;
+    if (!sigsetjmp(target, 1)) {
+        bus_error_target = &target;
+        access(context);
+        completed = 1;
+    }
+    bus_error_target = NULL;
+    return completed;
+}
+
+struct phys_access {
+    volatile void *base;
+    uint32_t *value;
+    int write;
+};
+
+static void access32(void *context)
+{
+    struct phys_access *access = context;
+    if (access->write)
+        rig_mmio_write32(access->base, *access->value);
+    else
+        *access->value = rig_mmio_read32(access->base);
+}
+
 static int phys_try(uint64_t address, uint32_t *value, int write, char *error,
                     size_t error_size)
 {
-    static const struct sigaction action = {.sa_handler = on_bus_error};
     struct rig_phys_mapping mapping;
-    if (sigaction(SIGBUS, &action, NULL) < 0) {
-        snprintf(error, error_size, "cannot handle SIGBUS: %s", strerror(errno));
-        return -1;
-    }
     if (rig_phys_map(&mapping, address, sizeof(*value)) < 0) {
         snprintf(error, error_size, "cannot map 0x%" PRIx64 ": %s", address, strerror(errno));
         return -1;
     }
-    sigjmp_buf target;
-    volatile int completed = 0;
-    if (!sigsetjmp(target, 1)) {
-        bus_error_target = &target;
-        if (write)
-            rig_mmio_write32(mapping.base, *value);
-        else
-            *value = rig_mmio_read32(mapping.base);
-        completed = 1;
-    }
-    bus_error_target = NULL;
+    struct phys_access access = {.base = mapping.base, .value = value, .write = write};
+    int completed = machine_try_access(access32, &access);
+    if (completed < 0)
+        snprintf(error, error_size, "cannot handle SIGBUS: %s", strerror(errno));
     rig_phys_unmap(&mapping);
     return completed;
 }

@@ -143,6 +143,11 @@ int machine_phys_write32(uint64_t address, uint32_t value, char *error, size_t e
  * when it raised a bus error, as ARM64 does for addresses that nothing
  * decodes, and -1 on error.
  */
+/*
+ * Run access(context) and survive a bus error in it. Return 1 when it
+ * completed, 0 after a bus error and -1 when the signal cannot be handled.
+ */
+int machine_try_access(void (*access)(void *context), void *context);
 int machine_phys_try_read32(uint64_t address, uint32_t *value, char *error, size_t error_size);
 int machine_phys_try_write32(uint64_t address, uint32_t value, char *error, size_t error_size);
 
