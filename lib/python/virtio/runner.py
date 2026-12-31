@@ -656,8 +656,32 @@ def main(argv=None):
             sys.exit("--accel is only supported for QEMU and OpenVMM")
         if args.accel not in accelerators[backend.name]:
             sys.exit(f"--accel {args.accel} is not supported by {backend.name}")
-    if args.boot == "uefi" and args.kernel is None:
-        sys.exit("--boot uefi requires --kernel with a bzImage")
+    if args.boot == "uefi":
+        required = (
+            ("--kernel", args.kernel,
+             "an x86_64 Linux bzImage. Build one with "
+             '`make virtio-kernel KERNEL_ARGS="--arch x86_64"`'),
+            ("--firmware", args.firmware,
+             "firmware for the selected VMM. Use Cloud Hypervisor EDK2, "
+             "OVMF for QEMU, or MSVM for OpenVMM"),
+            ("--esp", args.esp,
+             "a directory containing EFI/BOOT/BOOTX64.EFI, not a disk image"),
+        )
+        missing = [(option, description)
+                   for option, value, description in required if not value]
+        if missing:
+            options = [option for option, _ in missing]
+            if len(options) > 1:
+                options = f"{', '.join(options[:-1])} and {options[-1]}"
+            else:
+                options = options[0]
+            details = "\n".join(
+                f"  {option} PATH: {description}"
+                for option, description in missing)
+            sys.exit(
+                f"--boot uefi is missing required options {options}.\n"
+                f"{details}\n"
+                "See the UEFI boot section in docs/virtio/README.md.")
     kernel = args.kernel
 
     vmm_trace = []
