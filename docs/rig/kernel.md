@@ -32,6 +32,10 @@ Set `RUSTC` in the environment to select the Rust compiler for
 configuration and compilation. When unset, Linux uses its normal compiler
 default.
 
+When invoked by parallel GNU Make, kernel compilation shares its jobserver.
+Otherwise the builder uses four jobs by default. Pass `--jobs N` to set a
+specific compilation limit.
+
 ## Profiles
 
 Without `--config` the builder composes the kernel configuration from
