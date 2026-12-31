@@ -86,17 +86,22 @@ test_result_t msix_open(struct msix_test *ctx)
         TFAIL("open PCI configuration: %s", strerror(errno));
     uint8_t config[256];
     MSIX_CHECK(config_read(ctx, 0, config, sizeof(config)));
-    ctx->capability = pci_find_capability(ctx->fd, PCI_CAP_ID_MSIX);
-    if (!ctx->capability)
+    char error[256];
+    struct rig_msix_layout *layout = &ctx->msix.layout;
+    int found = rig_msix_layout(ctx->fd, layout, error, sizeof(error));
+    if (found < 0)
+        TFAIL("%s", error);
+    if (!found)
         TSKIP("MSI-X capability unavailable");
-    uint32_t control, table, pba;
-    MSIX_CHECK(config_read(ctx, ctx->capability, &control, sizeof(control)));
-    if (((control >> 16) & 0x7ffu) + 1 < 2)
+    ctx->capability = layout->capability;
+    if (layout->entries < 2)
         TSKIP("test requires two MSI-X vectors");
-    MSIX_CHECK(config_read(ctx, ctx->capability + 4, &table, sizeof(table)));
-    MSIX_CHECK(config_read(ctx, ctx->capability + 8, &pba, sizeof(pba)));
-    ctx->table = pci_msix_map_region(dev->slot, table);
-    ctx->pba = pci_msix_map_region(dev->slot, pba);
+    ctx->table = pci_msix_map_region(dev->slot,
+                                     (uint32_t)layout->table_offset | layout->table_bar);
+    ctx->pba = pci_msix_map_region(dev->slot, (uint32_t)layout->pba_offset | layout->pba_bar);
+    ctx->msix.fd = ctx->fd;
+    ctx->msix.table = ctx->table;
+    ctx->msix.pba = ctx->pba;
     if (!ctx->table || !ctx->pba)
         TFAIL("map MSI-X table or pending bit array: %s", strerror(errno));
     virtio_pci_reset(dev);
@@ -315,6 +320,33 @@ test_result_t msix_finish_live(struct msix_test *ctx)
     MSIX_CHECK(msix_read(ctx, 0));
     MSIX_CHECK(msix_expect(ctx, before, 2));
     return msix_pending(ctx, 0);
+}
+
+static int source_raise(void *device)
+{
+    return msix_read(device, 0) == TEST_PASS ? 0 : -1;
+}
+
+static int source_count(void *device, uint64_t *count)
+{
+    struct msix_test *ctx = device;
+    return rig_irq_read(&ctx->irq, 0, count);
+}
+
+test_result_t msix_check(struct msix_test *ctx,
+                         int (*check)(const struct rig_msix *, const struct rig_msix_source *,
+                                      unsigned *, char *, size_t))
+{
+    const struct rig_msix_source source = {
+        .device = ctx, .raise = source_raise, .count = source_count,
+    };
+    unsigned failures = 0;
+    char error[256];
+    MSIX_CHECK(msix_activate(ctx, 0, 0));
+    MSIX_CHECK(msix_vector_mask(ctx, 0, 0));
+    if (check(&ctx->msix, &source, &failures, error, sizeof(error)) < 0)
+        TFAIL("%s", error);
+    return failures ? TEST_FAIL : TEST_PASS;
 }
 
 test_result_t msix_wait_host(struct msix_test *ctx, const char *first,

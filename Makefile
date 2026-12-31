@@ -101,7 +101,8 @@ VIRTIO_SRCS = bin/virtio/init.c lib/virtio/dispatch.c \
               lib/virtio/virtio_pci.c lib/virtio/virtio_mmio.c \
               lib/virtio/vring.c lib/virtio/vring_packed.c \
               $(wildcard tests/virtio/*/*.c) $(wildcard tests/virtio/*/fuzz/*.c) \
-              lib/rig/pci.c lib/rig/pci_cap.c lib/rig/irq.c lib/rig/guest.c \
+              lib/rig/pci.c lib/rig/pci_cap.c lib/rig/irq.c lib/rig/msix.c \
+              lib/rig/guest.c \
               lib/rig/platform.c lib/rig/util.c
 VIRTIO_FUZZ_SRCS = bin/virtio/fuzz.c lib/virtio/virtio_pci.c \
                    lib/virtio/vring.c lib/rig/pci.c lib/rig/pci_cap.c \
@@ -135,8 +136,8 @@ VIRTIO_ORACLE_SRCS = bin/virtio/oracle.c \
                      lib/virtio/dispatch.c \
                      lib/virtio/msix_helpers.c lib/virtio/virtio_pci.c \
                      lib/virtio/virtio_mmio.c lib/virtio/vring.c \
-                     lib/virtio/vring_packed.c lib/rig/pci_cap.c \
-                     lib/rig/platform.c \
+                     lib/virtio/vring_packed.c lib/rig/msix.c \
+                     lib/rig/pci_cap.c lib/rig/platform.c \
                      $(foreach cat,$(VIRTIO_ORACLE_CATEGORIES),$(wildcard tests/virtio/$(cat)/*.c))
 VIRTIO_ORACLE_OBJS = $(patsubst %.c,$(VIRTIO_ORACLE_OBJDIR)/%.o,$(VIRTIO_ORACLE_SRCS))
 

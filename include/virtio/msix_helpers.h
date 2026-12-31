@@ -4,6 +4,7 @@
 
 #include "virtio/virtio_test.h"
 #include "rig/irq.h"
+#include "rig/msix.h"
 
 struct msix_test {
     struct virtio_dev *dev;
@@ -20,6 +21,7 @@ struct msix_test {
     uint8_t capability;
     volatile uint8_t *table;
     volatile uint8_t *pba;
+    struct rig_msix msix;
 };
 
 /* Map MSI-X and open the IRQ observer for any virtio PCI device. */
@@ -53,6 +55,10 @@ test_result_t msix_quiet(struct msix_test *ctx, const uint64_t before[2],
                          int settle_ms);
 test_result_t msix_prepare_live(struct msix_test *ctx);
 test_result_t msix_finish_live(struct msix_test *ctx);
+/* Activate queue 0 on vector 0 and run a check of rig/msix.h with block reads. */
+test_result_t msix_check(struct msix_test *ctx,
+                         int (*check)(const struct rig_msix *, const struct rig_msix_source *,
+                                      unsigned *, char *, size_t));
 test_result_t msix_wait_host(struct msix_test *ctx, const char *first,
                              const char *second, unsigned *matched);
 
