@@ -205,7 +205,9 @@ int rig_irq_open(struct rig_irq *irq, const char *slot, unsigned vectors)
         if (extension >= 0)
             errno = ENOTSUP;
         irq_error(irq, "VFIO no-IOMMU extension");
-        goto fail;
+        if (rig_irq_close(irq) < 0)
+            return -1;
+        return RIG_IRQ_UNAVAILABLE;
     }
     char path[256], link[256];
     snprintf(path, sizeof(path), "%s/driver_override", slot);
