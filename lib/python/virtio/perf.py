@@ -51,6 +51,8 @@ VIRTIO_BLK_F_MQ = 12
 VIRTIO_F_INDIRECT_DESC = 28
 VIRTIO_F_EVENT_IDX = 29
 VIRTIO_F_RING_PACKED = 34
+INTERRUPT_MODES = ("enabled", "suppressed")
+INTERRUPT_FIELDS = {"interrupt_policy", "interrupts", "guest_cpu_ns"}
 RESULT_FIELDS = {
     "version", "experiment", "changed", "workload", "operation",
     "address_pattern", "round", "request_bytes", "iterations", "duration_ns",
@@ -140,6 +142,9 @@ def parse_results(output):
         if missing:
             raise RuntimeError(
                 f"Performance result missing {', '.join(sorted(missing))}")
+        irq_fields = INTERRUPT_FIELDS & fields.keys()
+        if irq_fields and irq_fields != INTERRUPT_FIELDS:
+            raise RuntimeError("Incomplete performance interrupt metrics")
         if fields["version"] != "3":
             raise RuntimeError(
                 f"Unsupported performance result version {fields['version']}")
@@ -156,6 +161,10 @@ def parse_results(output):
         rounds.add(round_number)
         stable = {name: fields[name] for name in RESULT_FIELDS
                   if name not in {"round", "duration_ns"}}
+        stable["interrupt_policy"] = fields.get("interrupt_policy")
+        if irq_fields:
+            stable["interrupts_available"] = (
+                fields["interrupts"] != "unavailable")
         if common is None:
             common = stable
         elif stable != common:
@@ -245,6 +254,30 @@ def parse_results(output):
         if fields["operation"] in PAYLOAD_RATE_OPERATIONS:
             sample["payload_bytes_per_second"] = (
                 operations_per_second * numeric["request_bytes"])
+        if irq_fields:
+            policy = fields["interrupt_policy"]
+            if (policy not in INTERRUPT_MODES or fields["workload"] != "blk" or
+                    fields["queue_format"] != "split" or
+                    numeric["device_queues"] != 1 or
+                    fields["notification_policy"] != "always" or
+                    negotiated_features & (1 << VIRTIO_F_EVENT_IDX)):
+                raise RuntimeError("Invalid performance interrupt settings")
+            try:
+                interrupts = (None if fields["interrupts"] == "unavailable"
+                              else int(fields["interrupts"]))
+                guest_cpu_ns = int(fields["guest_cpu_ns"])
+            except ValueError as error:
+                raise RuntimeError("Invalid performance interrupt metrics") from error
+            if ((interrupts is not None and interrupts < 0) or
+                    guest_cpu_ns < 0):
+                raise RuntimeError("Negative performance interrupt metrics")
+            if policy == "enabled" and interrupts == 0:
+                raise RuntimeError("Interrupt enabled round delivered no queue interrupts")
+            sample.update(interrupt_policy=policy, interrupts=interrupts,
+                          interrupt_observation=(
+                              "vfio_eventfd" if interrupts is not None
+                              else "unavailable"),
+                          guest_cpu_ns=guest_cpu_ns)
         samples.append(sample)
     for sample in samples:
         records = latency_records.get(sample["round"], {})
@@ -285,6 +318,16 @@ def summarize(samples):
     total_submissions = sum(sample["submissions"] for sample in samples)
     total_notifications = sum(sample["notifications"] for sample in samples)
     summary["notifications_per_submission"] = total_notifications / total_submissions
+    if "interrupt_policy" in samples[0]:
+        interrupts = [sample["interrupts"] for sample in samples]
+        summary["interrupts"] = (
+            sum(interrupts) if all(value is not None for value in interrupts)
+            else None)
+        summary["interrupt_observation"] = samples[0]["interrupt_observation"]
+        summary["guest_cpu_ns"] = sum(sample["guest_cpu_ns"] for sample in samples)
+        summary["guest_cpu_percent"] = (
+            100 * summary["guest_cpu_ns"] /
+            sum(sample["duration_ns"] for sample in samples))
     if "payload_bytes_per_second" in samples[0]:
         summary["payload_bytes_per_second"] = (
             summary["operations_per_second"] * samples[0]["request_bytes"])
@@ -319,9 +362,9 @@ def run_vmm(cmd, spawn, rounds):
         stdout, stderr = error.stdout, error.stderr
     raw_output = (stdout or b"") + (stderr or b"")
     output = raw_output.decode(errors="replace")
-    samples = parse_results(output)
-    if len(samples) != rounds:
-        error = re.search(r"VVPERF error=(\w+)", output)
+    error = re.search(r"^VVPERF error=(\w+)", output, re.MULTILINE)
+    samples = parse_results(output) if not error else []
+    if error or len(samples) != rounds:
         detail = error.group(1) if error else "missing guest results"
         raise RuntimeError(f"Performance run failed with {detail}\n{output}")
     return samples
@@ -360,6 +403,7 @@ def run_guest(args, runner=vmm):
             f"vv.perf_descriptor_layout={args.descriptor_layout} "
             f"vv.perf_queue_format={args.queue_format} "
             f"vv.perf_notification_policy={args.notification_policy} "
+            f"vv.perf_interrupt_policy={args.interrupt_policy} "
             f"vv.perf_timing_mode={args.timing_mode} "
             f"vv.perf_sample_every={args.sample_every} "
             f"vv.perf_block_operation={args.block_operation} "
@@ -437,6 +481,9 @@ def run_guest(args, runner=vmm):
             args.measurement_start_unix_ns = time.time_ns()
             try:
                 samples = run_vmm(cmd, spawn, args.rounds)
+                if (samples[0].get("interrupt_policy", "unmapped") !=
+                        args.interrupt_policy):
+                    raise RuntimeError("Guest result has an unexpected interrupt policy")
             finally:
                 args.measurement_stop_unix_ns = time.time_ns()
                 if accounting is not None:
@@ -487,7 +534,7 @@ def make_report(args, backend, samples, kernel):
     else:
         endpoints = {"qemu": "vhost", "ch": "unix", "openvmm": "unix"}
         resource = {"type": "vsock", "endpoint": endpoints[backend.name]}
-    return {
+    report = {
         "schema_version": 3,
         "experiment": {
             "class": sample["experiment_class"],
@@ -534,6 +581,14 @@ def make_report(args, backend, samples, kernel):
         "samples": samples,
         "summary": summarize(samples),
     }
+    if "interrupt_policy" in sample:
+        report["queue"]["interrupt_policy"] = sample["interrupt_policy"]
+        report["queue"]["interrupt_observation"] = sample[
+            "interrupt_observation"]
+        report["queue"]["completion_wait"] = (
+            "interrupt" if sample["interrupt_observation"] == "vfio_eventfd"
+            and sample["interrupt_policy"] == "enabled" else "polling")
+    return report
 
 
 def compatibility_mismatches(baseline, candidate):
@@ -563,6 +618,8 @@ def compatibility_mismatches(baseline, candidate):
                 "Performance report has invalid changed dimension")
         if experiment_class == "queue":
             allowed = f"queue.{changed}"
+            if changed == "interrupt_policy":
+                ignored.add("queue.completion_wait")
         elif experiment_class == "frontend":
             allowed = f"workload.{changed}"
         else:
@@ -601,7 +658,7 @@ def compare_reports(baseline, candidate):
         raise RuntimeError("Performance report lacks throughput summary") from error
     comparison = metrics.compare_rates(
         baseline_rate, candidate_rate, baseline_range, candidate_range)
-    return {
+    report = {
         "comparison_version": 1,
         "metric": "operations_per_second",
         "baseline": {
@@ -622,6 +679,25 @@ def compare_reports(baseline, candidate):
         "round_ranges_overlap": comparison["round_ranges_overlap"],
         "experiment": baseline["experiment"],
     }
+    for label, source in (("baseline", baseline), ("candidate", candidate)):
+        policy = source.get("queue", {}).get("interrupt_policy")
+        if policy is not None:
+            report[label]["interrupt_policy"] = policy
+            summary = source["summary"]
+            try:
+                for name in ("interrupts", "guest_cpu_ns", "guest_cpu_percent"):
+                    report[label][name] = summary[name]
+            except KeyError as error:
+                raise RuntimeError("Performance report lacks interrupt summary") from error
+            report[label]["interrupt_observation"] = summary.get(
+                "interrupt_observation", "vfio_eventfd")
+            report[label]["completion_wait"] = (
+                "interrupt" if report[label]["interrupt_observation"] ==
+                "vfio_eventfd" and policy == "enabled" else "polling")
+            for name in ("latency_p50_ns", "latency_p99_ns"):
+                if name in summary:
+                    report[label][name] = summary[name]
+    return report
 
 
 def load_report(path):
@@ -668,6 +744,20 @@ def format_comparison(comparison):
         f"Candidate spread: {candidate['relative_spread_percent']:.2f}%",
         f"Ranges overlap:  {overlap}",
     ]
+    for label, result in (("Baseline", baseline), ("Candidate", candidate)):
+        if "interrupt_policy" in result:
+            interrupts = (result["interrupts"]
+                          if result["interrupts"] is not None
+                          else "unavailable")
+            lines.append(
+                f"{label} interrupts: {interrupts} "
+                f"({result['interrupt_policy']})")
+            if result.get("interrupt_observation") == "unavailable":
+                lines.append(f"{label} completion wait: polling")
+            lines.append(
+                f"{label} guest CPU: {result['guest_cpu_percent']:.2f}%")
+            if "latency_p99_ns" in result:
+                lines.append(f"{label} latency p99: {result['latency_p99_ns']} ns")
     return "\n".join(lines)
 
 
@@ -695,8 +785,10 @@ def parse_args(argv=None):
                         default="split")
     parser.add_argument("--notification-policy", choices=("always", "event_idx"),
                         default="always")
-    parser.add_argument("--timing-mode", choices=("throughput", "latency"),
-                        default="throughput")
+    parser.add_argument("--interrupt-policy", choices=("unmapped", *INTERRUPT_MODES),
+                        default="unmapped",
+                        help="measure queue MSI-X enabled or suppressed by avail.flags")
+    parser.add_argument("--timing-mode", choices=("throughput", "latency"))
     parser.add_argument("--sample-every", type=int, default=10, metavar="N")
     parser.add_argument("--block-operation", choices=("read", "write"),
                         default="read")
@@ -722,7 +814,7 @@ def parse_args(argv=None):
     parser.add_argument("--experiment-class",
                         choices=("queue", "frontend", "backend"),
                         default="queue")
-    parser.add_argument("--changed-dimension", default="none", metavar="NAME")
+    parser.add_argument("--changed-dimension", metavar="NAME")
     parser.add_argument("-v", "--verbose", action="store_true")
     parser.add_argument("--format", choices=("human", "json"), default="human")
     parser.add_argument("-o", "--output", metavar="PATH")
@@ -758,6 +850,16 @@ def parse_args(argv=None):
         parser.error("multiple device queues require --device blk")
     if args.queue_format == "packed" and args.notification_policy == "event_idx":
         parser.error("event index notification policy requires a split queue")
+    measure_irq = args.interrupt_policy in INTERRUPT_MODES
+    if measure_irq and (args.compare or args.device != "blk" or
+                        args.queue_format != "split" or args.device_queues != 1 or
+                        args.notification_policy != "always"):
+        parser.error("interrupt measurement requires one split block queue without EVENT_IDX")
+    if args.timing_mode is None:
+        args.timing_mode = "latency" if measure_irq else "throughput"
+    if args.changed_dimension is None:
+        args.changed_dimension = ("interrupt_policy" if measure_irq and
+                                  args.experiment_class == "queue" else "none")
     return args
 
 
@@ -808,6 +910,17 @@ def format_human(report, verbose=False):
     if "payload_bytes_per_second" in summary:
         lines.append(
             f"Payload rate: {summary['payload_bytes_per_second'] / MIB:.2f} MiB/s")
+    if "interrupt_policy" in sample:
+        lines += [
+            f"Interrupt policy: {sample['interrupt_policy']}",
+            (f"Queue interrupts: {summary['interrupts']}"
+             if summary["interrupts"] is not None
+             else "Queue interrupts: unavailable"),
+            (f"Guest process CPU: {summary['guest_cpu_percent']:.2f}% "
+             f"({summary['guest_cpu_ns'] / 1_000_000:.3f} ms)"),
+        ]
+        if sample["interrupt_observation"] == "unavailable":
+            lines.append("Completion wait: polling")
     if "latency_p50_ns" in summary:
         lines += [
             f"Latency samples: {summary['latency_sample_count']}",

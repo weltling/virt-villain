@@ -1,10 +1,13 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 #define _GNU_SOURCE
+#include <errno.h>
+#include <poll.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mount.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -17,6 +20,9 @@
 #include "rig/cmdline.h"
 #include "rig/guest.h"
 #include "rig/clock.h"
+#include "rig/irq.h"
+#include "rig/msix.h"
+#include "rig/pci.h"
 
 #define DEFAULT_BLOCK_SIZE 4096
 #define DEFAULT_ITERATIONS 10000
@@ -93,6 +99,7 @@ struct perf_workload {
     bool event_idx;
     bool indirect;
     bool packed;
+    struct rig_irq *completion_irq;
     bool net_receive;
     unsigned net_header_size;
     bool block_write;
@@ -108,9 +115,101 @@ struct perf_workload {
     uint8_t *net_frame[MAX_QUEUE_DEPTH];
 };
 
-static void shutdown_guest(int status)
+static _Noreturn void shutdown_guest(int status)
 {
     rig_guest_shutdown(status);
+}
+
+static int completion_irq_available(char *error, size_t error_size)
+{
+    const char *no_iommu =
+        "/sys/module/vfio/parameters/enable_unsafe_noiommu_mode";
+
+    if (access(no_iommu, R_OK | W_OK) < 0) {
+        snprintf(error, error_size,
+                 "guest VFIO no-IOMMU support is unavailable");
+        return 0;
+    }
+    if (access("/dev/vfio/vfio", R_OK | W_OK) < 0) {
+        snprintf(error, error_size, "guest VFIO device is unavailable");
+        return 0;
+    }
+    return 1;
+}
+
+static int open_completion_irq(struct virtio_dev *dev, struct rig_irq *irq)
+{
+    int fd = pci_cfg_open(dev->slot);
+    if (fd < 0) {
+        perror("open PCI configuration for MSI-X");
+        return -1;
+    }
+    struct rig_msix_layout layout;
+    char error[256];
+    int result = -1;
+    int found = rig_msix_layout(fd, &layout, error, sizeof(error));
+    if (found <= 0) {
+        fprintf(stderr, "%s\n", found < 0 ? error : "MSI-X unavailable");
+        goto out;
+    }
+    volatile uint8_t *table = pci_msix_map_region(
+        dev->slot, (uint32_t)layout.table_offset | layout.table_bar);
+    if (!table) {
+        perror("map MSI-X table");
+        goto out;
+    }
+    virtio_pci_reset(dev);
+    int observed = rig_irq_open(irq, dev->slot, 1);
+    if (observed != 0) {
+        fprintf(stderr, "%s\n", irq->error);
+        if (observed == RIG_IRQ_UNAVAILABLE)
+            result = RIG_IRQ_UNAVAILABLE;
+        goto out;
+    }
+    uint16_t command;
+    if (pci_cfg_read_checked(fd, 4, &command, sizeof(command),
+                             error, sizeof(error)) < 0)
+        goto config_error;
+    command |= 6u;
+    if (pci_cfg_write_checked(fd, 4, &command, sizeof(command),
+                              error, sizeof(error)) < 0 ||
+        pci_msix_function_mask(fd, layout.capability, 0,
+                               error, sizeof(error)) < 0)
+        goto config_error;
+    if (pci_msix_vector_mask(table, 0, 0) < 0) {
+        snprintf(error, sizeof(error), "could not unmask MSI-X vector 0");
+        goto config_error;
+    }
+    result = 0;
+    goto out;
+
+config_error:
+    fprintf(stderr, "%s\n", error);
+    rig_irq_close(irq);
+out:
+    close(fd);
+    return result;
+}
+
+static int wait_completion_irq(struct rig_irq *irq)
+{
+    struct pollfd event = { .fd = irq->event[0], .events = POLLIN };
+    int ready;
+    do {
+        ready = poll(&event, 1, 1000);
+    } while (ready < 0 && errno == EINTR);
+    if (ready <= 0 || !(event.revents & POLLIN)) {
+        fprintf(stderr, "Queue MSI-X wait: %s\n",
+                ready < 0 ? strerror(errno) :
+                ready == 0 ? "timed out" : "invalid eventfd state");
+        return -1;
+    }
+    uint64_t count;
+    if (rig_irq_read(irq, 0, &count) < 0) {
+        fprintf(stderr, "%s\n", irq->error);
+        return -1;
+    }
+    return 0;
 }
 
 static unsigned read_cmdline_value(const char *name, unsigned fallback)
@@ -448,6 +547,15 @@ static enum perf_request_result run_block_requests(
             }
             for (unsigned completion = 0; completion < active_slots;
                  completion++) {
+                /* Wait at least once per wave even when the ring is ready. */
+                if (workload->completion_irq &&
+                    (completion == 0 || request->vr->used->idx == used_idx[queue])) {
+                    do {
+                        if (wait_completion_irq(workload->completion_irq) < 0)
+                            return PERF_REQUEST_COMPLETE;
+                        __sync_synchronize();
+                    } while (request->vr->used->idx == used_idx[queue]);
+                }
                 int slot = complete_next(request, active_slots,
                                          &used_idx[queue], NULL, stats,
                                          latency, 0, queue);
@@ -976,6 +1084,7 @@ int main(void)
     struct perf_workload workload;
     struct perf_run_stats stats;
     struct perf_latency latency = {0};
+    struct rig_irq irq;
     struct timespec start;
     struct timespec end;
     char device[16];
@@ -985,6 +1094,7 @@ int main(void)
     char queue_format[16];
     char descriptor_layout[16];
     char notification_policy[16];
+    char interrupt_policy[16];
     char block_operation[16];
     char block_pattern[16];
     char net_operation[16];
@@ -1021,6 +1131,8 @@ int main(void)
                         sizeof(descriptor_layout), "direct");
     read_cmdline_string("vv.perf_notification_policy", notification_policy,
                         sizeof(notification_policy), "always");
+    read_cmdline_string("vv.perf_interrupt_policy", interrupt_policy,
+                        sizeof(interrupt_policy), "unmapped");
     read_cmdline_string("vv.perf_block_operation", block_operation,
                         sizeof(block_operation), "read");
     read_cmdline_string("vv.perf_block_pattern", block_pattern,
@@ -1086,6 +1198,32 @@ int main(void)
         printf("VVPERF error=packed_event_idx_unsupported\n");
         shutdown_guest(1);
     }
+    bool wait_irq = strcmp(interrupt_policy, "enabled") == 0;
+    bool suppress_irq = strcmp(interrupt_policy, "suppressed") == 0;
+    bool measure_irq = wait_irq || suppress_irq;
+    bool irq_observation_available = false;
+    if ((!measure_irq && strcmp(interrupt_policy, "unmapped") != 0) ||
+        (measure_irq && (workload.device_id != VIRTIO_PCI_DEVICE_BLK ||
+                         device_queues != 1 || workload.packed ||
+                         workload.event_idx))) {
+        printf("VVPERF error=interrupt_policy\n");
+        shutdown_guest(1);
+    }
+    if (measure_irq) {
+        char error[128];
+
+        if (mount("devtmpfs", "/dev", "devtmpfs", 0, NULL) < 0 &&
+            errno != EBUSY)
+            snprintf(error, sizeof(error), "cannot mount devtmpfs: %s",
+                     strerror(errno));
+        else
+            irq_observation_available =
+                completion_irq_available(error, sizeof(error));
+        if (!irq_observation_available)
+            fprintf(stderr,
+                    "MSI-X counts unavailable: %s; polling completions\n",
+                    error);
+    }
     if (strcmp(timing_mode, "latency") == 0) {
         if (perf_latency_init(&latency, sample_every, iterations,
                               workload.latency_start_request,
@@ -1102,6 +1240,21 @@ int main(void)
         printf("VVPERF error=device_init\n");
         shutdown_guest(1);
     }
+    if (irq_observation_available) {
+        int opened = open_completion_irq(&dev, &irq);
+
+        if (opened == RIG_IRQ_UNAVAILABLE) {
+            irq_observation_available = false;
+            fprintf(stderr,
+                    "MSI-X counts unavailable: VFIO observer unavailable; "
+                    "polling completions\n");
+        } else if (opened < 0) {
+            printf("VVPERF error=interrupt_setup\n");
+            shutdown_guest(1);
+        }
+    }
+    if (wait_irq && irq_observation_available)
+        workload.completion_irq = &irq;
     unsigned __int128 wanted_features = 0;
     if (device_queues > 1) {
         if (!virtio_pci_feature_offered(&dev, VIRTIO_BLK_F_MQ)) {
@@ -1166,6 +1319,20 @@ int main(void)
         if (workload.packed) {
             vring_packed_alloc(&packed_queues[queue], queue_size);
             vring_packed_attach(&dev, &packed_queues[queue], queue);
+        } else if (measure_irq && queue == workload.queue) {
+            vring_prepare(&dev, &queues[queue], queue);
+            queues[queue].avail->flags = suppress_irq ? VRING_AVAIL_F_NO_INTERRUPT : 0;
+            if (irq_observation_available) {
+                dev.common->msix_config = VIRTIO_MSI_NO_VECTOR;
+                dev.common->queue_msix_vector = 0;
+                __sync_synchronize();
+                if (dev.common->queue_msix_vector != 0) {
+                    printf("VVPERF error=queue_msix_vector\n");
+                    shutdown_guest(1);
+                }
+            }
+            dev.common->queue_enable = 1;
+            __sync_synchronize();
         } else {
             vring_attach(&dev, &queues[queue], queue);
         }
@@ -1261,15 +1428,34 @@ int main(void)
     }
 
     for (unsigned round = 0; round < rounds; round++) {
+        struct timespec cpu_start, cpu_end;
+        uint64_t irq_start, irq_end;
+        char irq_fields[128] = "";
+
         perf_stats_init(&stats);
         latency.measurement.sample_count = 0;
+        if (irq_observation_available &&
+            rig_irq_read(&irq, 0, &irq_start) < 0) {
+            printf("VVPERF error=interrupt_count %s\n", irq.error);
+            shutdown_guest(1);
+        }
         clock_gettime(CLOCK_MONOTONIC_RAW, &start);
+        if (measure_irq && clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &cpu_start) < 0) {
+            perror("read guest process CPU time");
+            printf("VVPERF error=cpu_clock\n");
+            shutdown_guest(1);
+        }
         if (workload.device_id == VIRTIO_PCI_DEVICE_BLK)
             result = run_block_requests(&dev, &workload, iterations,
                                         batch_size, &stats, &latency);
         else
             result = run_requests(&dev, &workload, iterations, batch_size,
                                   &stats, &latency);
+        if (measure_irq && clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &cpu_end) < 0) {
+            perror("read guest process CPU time");
+            printf("VVPERF error=cpu_clock\n");
+            shutdown_guest(1);
+        }
         clock_gettime(CLOCK_MONOTONIC_RAW, &end);
         if (result != PERF_REQUEST_OK) {
             printf("VVPERF error=%s phase=measured\n",
@@ -1278,6 +1464,26 @@ int main(void)
         }
 
         uint64_t duration_ns = rig_elapsed_ns(&start, &end);
+        if (measure_irq) {
+            uint64_t guest_cpu_ns = rig_elapsed_ns(&cpu_start, &cpu_end);
+
+            if (irq_observation_available) {
+                if (rig_irq_read(&irq, 0, &irq_end) < 0) {
+                    printf("VVPERF error=interrupt_count %s\n", irq.error);
+                    shutdown_guest(1);
+                }
+                snprintf(irq_fields, sizeof(irq_fields),
+                         " interrupt_policy=%s interrupts=%llu guest_cpu_ns=%llu",
+                         interrupt_policy,
+                         (unsigned long long)(irq_end - irq_start),
+                         (unsigned long long)guest_cpu_ns);
+            } else {
+                snprintf(irq_fields, sizeof(irq_fields),
+                         " interrupt_policy=%s interrupts=unavailable "
+                         "guest_cpu_ns=%llu",
+                         interrupt_policy, (unsigned long long)guest_cpu_ns);
+            }
+        }
 
         for (unsigned sample = 0; sample < latency.measurement.sample_count; sample++)
             printf("VVPERF_LATENCY round=%u sample=%u latency_ns=%llu\n",
@@ -1292,7 +1498,7 @@ int main(void)
                "queue_depth=%u batch_size=%u device_queues=%u "
                "submissions=%llu "
                "completions=%llu notifications=%llu timing_mode=%s "
-               "clock_source=%s sample_every=%u features=0x%llx\n",
+               "clock_source=%s sample_every=%u features=0x%llx%s\n",
                experiment, changed, workload.device, workload.operation,
                workload.device_id == VIRTIO_PCI_DEVICE_BLK ?
                    block_pattern : "none",
@@ -1307,7 +1513,14 @@ int main(void)
                (unsigned long long)stats.notifications, timing_mode,
                latency.enabled ? "RDTSCP" : "CLOCK_MONOTONIC_RAW",
                latency.enabled ? sample_every : 0,
-               (unsigned long long)wanted_features);
+               (unsigned long long)wanted_features, irq_fields);
+    }
+    if (irq_observation_available) {
+        virtio_pci_reset(&dev);
+        if (rig_irq_close(&irq) < 0) {
+            printf("VVPERF error=interrupt_cleanup\n");
+            shutdown_guest(1);
+        }
     }
     shutdown_guest(0);
     return 0;
