@@ -116,6 +116,7 @@ VIRTIO_FUZZ_SRCS = bin/virtio/fuzz.c lib/virtio/virtio_pci.c \
 VIRTIO_PERF_SRCS = bin/virtio/perf.c lib/virtio/perf_engine.c \
                    lib/virtio/virtio_pci.c lib/virtio/vring.c \
                    lib/virtio/vring_packed.c lib/rig/pci.c lib/rig/pci_cap.c \
+                   lib/rig/irq.c lib/rig/msix.c \
                    lib/rig/guest.c lib/rig/perf.c lib/rig/clock.c \
                    lib/rig/platform.c lib/rig/util.c
 $(eval $(call rig_guest,$(VIRTIO_TARGET)/init,$(VIRTIO_OBJDIR),$(VIRTIO_SRCS),$(VIRTIO_CPPFLAGS)))
