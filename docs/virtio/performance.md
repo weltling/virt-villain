@@ -172,6 +172,24 @@ Compare the policies as a queue experiment with `notification_policy` as the
 changed dimension. Event index notification policy currently requires a split
 queue.
 
+### Queue interrupt suppression
+
+Use `--interrupt-policy enabled` and `--interrupt-policy suppressed` to compare completion handling on one split block queue without `EVENT_IDX`. Both modes enable and unmask the same queue MSI-X vector. With `enabled`, the guest clears `VRING_AVAIL_F_NO_INTERRUPT` and waits for an interrupt before draining completions. With `suppressed`, the guest sets the flag and polls the used ring. The default `unmapped` mode keeps the queue vector disabled and does not measure interrupts. `--notification-policy` still controls only kicks from the guest to the device.
+
+```bash
+./run-perf virtio -m ./qemu-system-x86_64 -k /path/to/bzImage \
+	--interrupt-policy enabled --format json -o enabled.json
+./run-perf virtio -m ./qemu-system-x86_64 -k /path/to/bzImage \
+	--interrupt-policy suppressed --format json -o suppressed.json
+./run-perf virtio --compare enabled.json suppressed.json
+```
+
+VFIO is optional. The guest detects whether VFIO MSI-X observation is available at runtime and uses it to count delivered interrupts when possible. Without it, both policies still run and measure throughput, latency and guest CPU time. Completions are polled and interrupt counts are reported as unavailable. With VFIO available, `enabled` waits for interrupts and `suppressed` polls completions. Both modes default to latency sampling. Use `--timing-mode throughput` for a comparison without latency sampling.
+
+The results count actual MSI-X deliveries observed during measured rounds, not kicks or expected interrupts. The suppression flag is advisory, so nonzero counts are reported rather than treated as failures. Guest CPU time measures the benchmark process, not all guest interrupt handling or VMM work. Use `--thread-accounting` on both runs to also collect host VMM CPU time.
+
+### Timing
+
 ```bash
 ./run-perf virtio -m ./cloud-hypervisor --warmup 5000 --rounds 10 -n 50000
 ./run-perf virtio -m ./cloud-hypervisor --io-engine io_uring --direct
