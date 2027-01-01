@@ -194,6 +194,43 @@ def main():
     assert latency_summary["latency_p90_ns"] == 400
     assert latency_summary["latency_p99_ns"] == 400
     assert latency_summary["latency_p999_ns"] == 400
+    irq_output = latency_output.replace(
+        "changed=depth", "changed=interrupt_policy").replace(
+        "features=0x0\n",
+        "features=0x0 interrupt_policy=enabled interrupts=100 guest_cpu_ns=900000\n")
+    suppressed_output = irq_output.replace(
+        "interrupt_policy=enabled interrupts=100",
+        "interrupt_policy=suppressed interrupts=0")
+    irq_reports = []
+    for policy, result in (("enabled", irq_output), ("suppressed", suppressed_output)):
+        args = module.parse_args(["-m", "vmm", "--interrupt-policy", policy])
+        assert args.timing_mode == "latency"
+        assert args.changed_dimension == "interrupt_policy"
+        backend = type("Backend", (), {"name": "qemu"})()
+        with mock.patch.object(module, "get_version", return_value=None):
+            irq_reports.append(module.make_report(
+                args, backend, module.parse_results(result), "/boot/vmlinux"))
+    comparison = module.compare_reports(*irq_reports)
+    assert comparison["baseline"]["interrupts"] == 200
+    assert comparison["candidate"]["interrupts"] == 0
+    assert comparison["baseline"]["guest_cpu_percent"] == 60
+    assert comparison["candidate"]["latency_p99_ns"] == 400
+    assert "Candidate interrupts: 0" in module.format_comparison(comparison)
+    expect_runtime_error(
+        lambda: module.parse_results(irq_output.replace("interrupts=100", "interrupts=0")),
+        "delivered no queue interrupts")
+    expect_runtime_error(
+        lambda: module.parse_results(irq_output.replace(" guest_cpu_ns=900000", "")),
+        "Incomplete performance interrupt metrics")
+    assert module.parse_results(suppressed_output.replace(
+        "interrupts=0", "interrupts=1"))[0]["interrupts"] == 1
+    with mock.patch.object(module.argparse.ArgumentParser, "error",
+                           side_effect=RuntimeError) as error:
+        expect_runtime_error(
+            lambda: module.parse_args(["-m", "vmm", "--interrupt-policy", "enabled",
+                                       "--notification-policy", "event_idx"]),
+            "")
+        assert "without EVENT_IDX" in error.call_args.args[0]
     expect_runtime_error(
         lambda: module.parse_results(latency_output.replace(
             "VVPERF_LATENCY round=1 sample=1 latency_ns=100\n", "")),
@@ -400,6 +437,38 @@ def main():
             mock.patch.object(module.os, "killpg") as killpg:
         assert len(module.run_vmm(["vmm"], {}, 2)) == 2
     killpg.assert_called_once_with(123, signal.SIGKILL)
+    failed_cleanup = subprocess.CompletedProcess(
+        ["vmm"], 0, (output + "VVPERF error=interrupt_cleanup\n").encode(), b"")
+    with mock.patch.object(module.process, "capture", return_value=failed_cleanup):
+        expect_runtime_error(lambda: module.run_vmm(["vmm"], {}, 2),
+                             "interrupt_cleanup")
+    unavailable_irq_output = output.replace(
+        "changed=depth", "changed=interrupt_policy").replace(
+        "features=0x0\n",
+        "features=0x0 interrupt_policy=enabled "
+        "interrupts=unavailable guest_cpu_ns=900000\n")
+    unavailable_samples = module.parse_results(unavailable_irq_output)
+    assert all(sample["interrupts"] is None
+               for sample in unavailable_samples)
+    assert all(sample["interrupt_observation"] == "unavailable"
+               for sample in unavailable_samples)
+    unavailable_summary = module.summarize(unavailable_samples)
+    assert unavailable_summary["interrupts"] is None
+    assert unavailable_summary["guest_cpu_ns"] == 1800000
+    unavailable_args = module.parse_args(
+        ["-m", "vmm", "--interrupt-policy", "enabled"])
+    backend = type("Backend", (), {"name": "qemu"})()
+    with mock.patch.object(module, "get_version", return_value=None):
+        unavailable_report = module.make_report(
+            unavailable_args, backend, unavailable_samples, "/boot/vmlinux")
+    assert unavailable_report["queue"]["completion_wait"] == "polling"
+    unavailable_text = module.format_human(unavailable_report)
+    assert "Queue interrupts: unavailable" in unavailable_text
+    assert "Completion wait: polling" in unavailable_text
+    unavailable_run = subprocess.CompletedProcess(
+        ["vmm"], 0, unavailable_irq_output.encode(), b"")
+    with mock.patch.object(module.process, "capture", return_value=unavailable_run):
+        assert len(module.run_vmm(["vmm"], {}, 2)) == 2
     process = mock.Mock(pid=124, returncode=0)
     process.poll.return_value = 0
     process.communicate.side_effect = [
